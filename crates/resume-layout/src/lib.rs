@@ -434,10 +434,11 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
             }
         }
     }
+    let fonts = book.hashes();
     Ok(Plan {
         schema: SCHEMA,
-        revision: revision(doc, p, &book.hashes())?,
-        fonts: book.hashes(),
+        revision: revision(doc, p, &fonts)?,
+        fonts,
         pages: page + 1,
         blocks,
         header,

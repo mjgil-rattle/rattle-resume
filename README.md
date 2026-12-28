@@ -41,8 +41,8 @@ included.
   maps, internal and external links, and byte-identical replay.
 - A machine-checkable `RR1` evidence format and a proved `resume_rattle_check`
   executable whose consistency is enforced by the bundle manifest.
-- An independent Poppler audit (`pdfinfo`, `pdftotext`, `pdffonts`) and a
-  geometry-origin audit of the emitted PDF operators.
+- An independent Poppler `pdftotext` audit plus in-process structure, font,
+  and glyph-origin geometry checks of the emitted PDF operators.
 - Examples: a one-page résumé and a multi-page CV, each with source JSON and a
   rendered PDF.
 
@@ -66,7 +66,7 @@ included.
 ## Prerequisites
 
 - Rust 1.94.1 (`rust-toolchain.toml` pins the toolchain).
-- Poppler utilities for the PDF audit: `pdfinfo`, `pdftotext`, `pdffonts`
+- Poppler `pdftotext` for the PDF audit
   (for example `apt-get install poppler-utils` or `brew install poppler`).
 - A proved `resume_rattle_check` executable:
   - use `prebuilt/resume_rattle_check-linux-x86_64` on x86-64 Linux, or
@@ -84,7 +84,7 @@ cargo build --release --locked
 ./target/release/rattle-resume export-rattle \
   --input examples/resume.json --out resume.rr1
 
-# Layout + Krilla/lopdf PDF only (no checker, Poppler audit or manifest)
+# Layout + Krilla PDF only (no checker, Poppler audit or manifest)
 ./target/release/rattle-resume export-pdf \
   --input examples/resume.json --out resume.pdf
 
@@ -146,14 +146,19 @@ or margins. See `docs/DESIGN.md` for the full discussion.
 
 ## Performance
 
+The current `export-pdf` path emits batched Krilla text runs directly with
+Krilla content-stream compression; the legacy lopdf compaction path is kept
+only for verifying historical bundles. Re-run `scripts/bench_ci.py` to refresh
+the native timings below.
+
 Same-host GitHub Actions native x86-64 benchmark (run `52362615557`, commit
 `1698b9d`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
 2-page CV):
 
 - Proved checker: **3.9 ms / 6.4 ms** direct, 4.5–5.0 MB peak RSS.
 - Layout + `RR1` only (`export-rattle`): **20.4 ms / 33.7 ms**.
-- Layout + Krilla + lopdf → PDF only (`export-pdf`): **45.6 ms / 80.8 ms**,
-  peak RSS 29.9 / 40.7 MB.
+- Previous `export-pdf` PDF stage (Krilla + lopdf compaction, before the fast
+  encoder): **45.6 ms / 80.8 ms**, peak RSS 29.9 / 40.7 MB.
 - Full proof bundle (`export`): **86.3 ms / 125.8 ms**.
 - Typst 0.15.1 compile to PDF (same content, fonts and page counts):
   **40.7 ms / 48.0 ms**, peak RSS 32.1 / 33.4 MB.
