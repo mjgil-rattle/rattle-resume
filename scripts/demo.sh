@@ -60,3 +60,10 @@ PY
   typst --version
   python3 scripts/bench_ci.py
 fi
+
+# Standard GitHub-runner timings for the Lean 4 and Z3 formalizations.
+# Kept on the dedicated benchmark branch (or requested explicitly) so the
+# normal CI run stays fast.
+if [ "${GITHUB_REF_NAME:-}" = "bench-lean-z3" ] || [ "${RATTLE_LEAN_Z3_BENCH:-0}" = "1" ]; then
+  sh scripts/bench_lean_z3.sh
+fi

@@ -1,0 +1,6 @@
+name = "resumeVerify"
+version = "0.1.0"
+defaultTargets = ["ResumeVerify"]
+
+[[lean_lib]]
+name = "ResumeVerify"
