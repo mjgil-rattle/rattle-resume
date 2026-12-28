@@ -1,6 +1,14 @@
 # rattle-resume
 
+[![License: 0BSD](https://img.shields.io/badge/license-0BSD-blue.svg)](LICENSE)
+[![Rust 1.94.1](https://img.shields.io/badge/rust-1.94.1-orange.svg)](rust-toolchain.toml)
+[![Release](https://img.shields.io/github/v/release/mjgil-rattle/rattle-resume)](https://github.com/mjgil-rattle/rattle-resume/releases)
+
 A proof-checked résumé layout checker and a deterministic PDF résumé generator.
+
+- Project site: <https://mjgil-rattle.github.io/rattle-resume/>
+- Engineering write-up: [docs/BLOG.md](docs/BLOG.md) — proving the layout checker with Lean, Rattle, and Z3
+- Releases: <https://github.com/mjgil-rattle/rattle-resume/releases>
 
 `rattle-resume` has two halves:
 
@@ -51,7 +59,7 @@ included.
 | `assets/fonts` | Bundled static fonts and license |
 | `examples/` | Dummy résumé and CV JSON plus rendered PDFs |
 | `prebuilt/` | Prebuilt x86-64 Linux checker with checksum |
-| `docs/` | Design, verification record, and feature roadmap |
+| `docs/` | Design, blog write-up, verification record, and feature roadmap |
 | `scripts/` | Demo and checker wrapper scripts |
 
 ## Prerequisites
