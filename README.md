@@ -165,7 +165,8 @@ cargo test --release --locked
 Tests that render or audit PDFs run fully when Poppler is installed and skip
 with a notice when it is not. `docs/VERIFICATION.md` records the proof verdict,
 the prebuilt checker checksum, and the verification commands used for this
-snapshot.
+snapshot. `docs/TIMINGS.md` records native x86-64 build, test, checker, and CLI
+timings (no qemu), and `scripts/bench.py` reproduces the local measurements.
 
 ## License
 
