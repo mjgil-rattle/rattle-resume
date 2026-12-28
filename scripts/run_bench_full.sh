@@ -71,3 +71,6 @@ python3 scripts/bench_full_rattle.py | tee /tmp/bench-full-rattle.log
 
 echo "== Full benchmark: Lean 4 / Z3 =="
 python3 scripts/bench_full_lean_z3.py | tee /tmp/bench-full-lean-z3.log
+
+echo "== Full benchmark: native x86-64 Rattle proof =="
+sh scripts/bench_proof.sh | tee /tmp/bench-full-proof.log
