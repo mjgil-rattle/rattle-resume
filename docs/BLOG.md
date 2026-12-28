@@ -78,7 +78,12 @@ For the 7-page CV (174 blocks, 878 KB of `RR1`, a certificate about 4.4× larger
 we did **not** measure the Lean path end to end. Our estimate is 30–60 s and 2–5
 GB. Treat that as an extrapolation, not a result.
 
-Lean's cost is per document. Every export pays it.
+Lean's cost is per document. Every export pays it. The one-time cost of the
+proof itself — building the general soundness library from a clean tree
+(`lake build`, 10 jobs, including `check_sound`) — was **78.6–159.0 s wall**
+across two runs on the same host at load average 23–38, with about **0.7 GB**
+peak RSS. That is the analogue of Rattle's 10,337 s proof run; the 6.7–7.0 s
+above is what is paid per document.
 
 ## Implementation 2: Rattle
 
@@ -165,9 +170,10 @@ run. We re-ran the full script (`--tests`, 13 proofs in total):
 | 3 | 8.00 s | 13 proved |
 
 That wall time includes Python startup and importing `libz3`, and was measured
-at host load average ~50, so the solver itself is a fraction of it. Peak RSS
-was about 50 MB by `ru_maxrss`; that figure is only a rough guide for a process
-that loads `libz3`.
+at host load average ~50, so the solver itself is a fraction of it. CPU time
+across those three runs was **0.47–0.58 s user+sys**. Peak RSS was about 50 MB
+by `ru_maxrss`; that figure is only a rough guide for a process that loads
+`libz3`.
 
 Why it can be so cheap: the SMT encoding does not run the checker on a
 document at all. It proves the *shape* of the implication once, and Z3's
@@ -183,8 +189,8 @@ Lean and Rattle, and it neither replaces nor strengthens either export path.
 | | Lean 4 | Rattle | Z3 |
 | --- | --- | --- | --- |
 | What is proved | `check → ValidLayout`, per-document certificate by kernel reduction | contracts on the compiled checker, once | `check_sound` over an SMT model, once |
-| Cost to prove | library compile, not recorded | **10,337 s** emulated (est. 1–1.5 h native) | **~7–8 s** (13 proofs, loaded host) |
-| Cost per document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** (1 page) | **138–260 ms emulated, ~33 MB**; est. 5–30 ms native | not applicable: no per-document run |
+| Cost to prove | **79–159 s** clean library build (10 jobs); ~0.7 GB peak | **10,337 s** emulated (est. 1–1.5 h native) | **~7–8 s** (13 proofs, loaded host) |
+| Cost per document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** (1 page) | **138–260 ms emulated, ~33 MB**; est. 5–30 ms native | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document |
 | What runs in production | Lean kernel on each export | proved native binary | nothing; proof is offline |
 | Evidence you ship | certificate + theorem | proved executable + SHA-256 + RR1 replay | script + Z3 binary |
 | Trusted base | Lean kernel + axiom audit | Rattle compiler/checker, proof kit logic, x86-64 model | Z3 solver (no independent certificate) |
@@ -214,25 +220,30 @@ browser. Our own measurements on the same noisy host are below.
 
 ### What we measured ourselves
 
-We tried to run Typst, Chromium and our generator on the same dummy documents
-(`examples/resume.json` and `examples/cv.json`, converted to a plain Typst
-and HTML layout):
+We ran Typst, Tectonic (an XeTeX-based LaTeX engine), Chromium and our generator
+on the same dummy documents (`examples/resume.json` and `examples/cv.json`,
+converted to plain Typst, LaTeX and HTML layouts) at host load average 21–37:
 
 | Step | Input | Result |
 | --- | --- | --- |
-| `rattle-resume export-rattle` (shaping, layout, `RR1`), 7 runs | 1-page résumé, 125 KB `RR1` | **648 ms min, 953 ms median**, ~10 MB RSS |
-| `rattle-resume export-rattle`, 7 runs | 2-page CV, 290 KB `RR1` | **986 ms min, 1.6 s median**, ~11 MB RSS |
-| headless Chromium to PDF, fresh profile, cold, 3 runs | 1-page résumé HTML | 10.3–11.5 s |
-| headless Chromium to PDF, fresh profile, cold, 3 runs | 2-page CV HTML | 8.0–10.0 s |
-| Typst 0.15.1 | — | **not measured**: the musl release binary segfaulted in our sandbox, even on a one-line document |
-| LaTeX | — | not measured: no TeX installation on the host |
+| `rattle-resume export-rattle` (shaping, layout, `RR1`), 7 runs | 1-page résumé, 125 KB `RR1` | **175 ms min, 425 ms median**, ~11 MB peak RSS |
+| `rattle-resume export-rattle`, 7 runs | 2-page CV, 290 KB `RR1` | **62 ms min, 374 ms median**, ~11 MB peak RSS |
+| Typst 0.15.1 (musl binary), 7 runs | 1-page résumé `.typ` | **277 ms min, 399 ms median**, ~21 MB peak RSS |
+| Typst 0.15.1 (musl binary), 7 runs | 2-page CV `.typ` | **198 ms min, 439 ms median**, ~23 MB peak RSS |
+| Tectonic 0.17.0 (XeTeX LaTeX), warm bundle cache, 5 runs | 1-page résumé `.tex` | **4.5 s min, 7.4 s median**, ~178 MB peak RSS |
+| Tectonic 0.17.0, warm bundle cache, 5 runs | 2-page CV `.tex` | **3.2 s min, 5.4 s median**, ~178 MB peak RSS |
+| headless Chromium to PDF, fresh profile, cold, 3 runs | 1-page résumé HTML | **7.3–9.7 s**, ~210 MB main-process RSS |
+| headless Chromium to PDF, fresh profile, cold, 3 runs | 2-page CV HTML | **9.0–12.6 s**, ~208 MB main-process RSS |
 
-Read this table carefully. Chromium's 8–11 s is a **cold start at load average
-~50**, not a representative cost, and the published ~0.25–1 s warm figure is the
-more useful one. The `export-rattle` numbers are also inflated by load, and they
-cover layout, not PDF serialization or the proved check. We are not claiming
-that Rattle's generator beats Typst. We did not manage to measure Typst here, so
-we cannot say.
+Read this table carefully. Every number is inflated by a loaded host; the
+spread is wide because the load average moved during the runs. Chromium's
+7–13 s is a **cold start**, not a representative warm cost, and the published
+~0.25–1 s warm figure is the more useful one; its RSS excludes helper
+processes. Tectonic's first run on an empty cache took 54 s and downloaded
+about 38 MB of packages; the table excludes that one-time bundle download. The
+`export-rattle` numbers cover layout, not PDF serialization or the proved check.
+We are not claiming that Rattle's generator beats Typst: Typst's measured
+0.20–0.75 s is in the same range as our generator on this host.
 
 What we can say is the shape of the comparison:
 
@@ -281,18 +292,25 @@ a headline.
 - Host: 4 vCPU aarch64 Linux, 24 GB RAM, load average between 24 and 66 during
   runs. The machine was running unrelated automation, so every wall-clock
   number here is an upper bound.
-- Lean numbers are from `docs/tdd.md` in the private generator repository,
-  measured on the same machine on a private fixture. Rattle per-document numbers
+- Lean per-document numbers are from `docs/tdd.md` in the private generator
+  repository, measured on the same machine on a private fixture. The Lean
+  library-build time (79–159 s) was re-measured there from a clean `lake build`
+  on the same host at load average 23–38. Rattle per-document numbers
   come from the same private fixtures. Neither can be re-run from this
   repository, which ships dummy data.
 - Rattle's checker is an x86-64 executable; every timing here is under qemu or
   docker emulation. Native figures are labelled as estimates throughout.
 - The Z3 figures are three runs each of one script, including interpreter and
   `libz3` import time.
-- The Rattle export and Chromium figures use the dummy examples in this
-  repository and a deliberately plain Typst/HTML translation, so they are not
-  comparable with the private-fixture numbers above.
-- Typst and LaTeX were not measured. Figures for them are public rules of thumb.
+- The Rattle export, Typst, Tectonic and Chromium figures use the dummy examples
+  in this repository and a deliberately plain Typst/LaTeX/HTML translation, so
+  they are not comparable with the private-fixture numbers above. Typst was
+  measured with the official 0.15.1 musl release binary; an earlier segfault was
+  a truncated copy of that binary, not a sandbox failure. LaTeX was measured
+  with portable Tectonic 0.17.0 (XeTeX), not a system TeX Live install; the
+  bundle download was excluded from the timings. Figures for other LaTeX
+  distributions are public rules of thumb.
+- Host load average over the full set of runs was 21–66.
 
 ## Reproducing
 
