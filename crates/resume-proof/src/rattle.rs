@@ -16,6 +16,38 @@ struct Encoder {
     out: Vec<u8>,
 }
 
+#[inline]
+fn write_digits(out: &mut Vec<u8>, mut value: u64) {
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (value % 10) as u8;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&buf[pos..]);
+}
+
+#[inline]
+fn push_u64(out: &mut Vec<u8>, value: u64) {
+    write_digits(out, value);
+    out.push(b'\n');
+}
+
+#[inline]
+fn push_i64(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+        write_digits(out, value.unsigned_abs());
+    } else {
+        write_digits(out, value as u64);
+    }
+    out.push(b'\n');
+}
+
 impl Encoder {
     fn new() -> Self {
         let mut out = Vec::with_capacity(64 * 1024);
@@ -23,24 +55,24 @@ impl Encoder {
         Self { out }
     }
 
+    #[inline]
     fn i64(&mut self, value: i64) {
-        let _ = writeln!(self.out, "{value}");
+        push_i64(&mut self.out, value);
     }
 
+    #[inline]
     fn u64(&mut self, value: u64) {
-        let _ = writeln!(self.out, "{value}");
+        push_u64(&mut self.out, value);
     }
 
+    #[inline]
     fn u32(&mut self, value: usize) -> Result<()> {
         let value = u32::try_from(value).context("value exceeds u32")?;
-        let _ = writeln!(self.out, "{value}");
+        push_u64(&mut self.out, u64::from(value));
         Ok(())
     }
 
-    fn u8(&mut self, value: u8) {
-        let _ = writeln!(self.out, "{value}");
-    }
-
+    #[inline]
     fn bool(&mut self, value: bool) {
         self.out
             .extend_from_slice(if value { b"1\n" } else { b"0\n" });
@@ -88,19 +120,23 @@ impl Encoder {
         let total: usize = spans.iter().map(|s| s.text.len()).sum();
         self.u32(total)?;
         for span in spans {
-            let face = span.face.index();
+            let face = span.face.index() as u64;
+            let mut tail = Vec::with_capacity(24);
+            write_digits(&mut tail, face);
+            tail.push(b'\n');
+            tail.extend_from_slice(if span.small { b"1\n" } else { b"0\n" });
+            tail.extend_from_slice(if span.small_caps { b"1\n" } else { b"0\n" });
             for byte in span.text.bytes() {
-                self.u8(byte);
-                self.u32(face)?;
-                self.bool(span.small);
-                self.bool(span.small_caps);
+                push_u64(&mut self.out, u64::from(byte));
+                self.out.extend_from_slice(&tail);
             }
         }
         Ok(())
     }
 
     fn run(&mut self, r: &Run, book: &FontBook) -> Result<()> {
-        let face = book.parsed(r.shape.face)?;
+        let ids = r.shape.glyphs.iter().map(|g| g.id).collect::<Vec<_>>();
+        let boxes = book.glyph_boxes(r.shape.face, &ids)?;
         self.i64(r.x);
         self.i64(r.y);
         self.u32(r.shape.face.index())?;
@@ -108,16 +144,15 @@ impl Encoder {
         self.i64(r.shape.advance);
         self.bytes(r.shape.text.as_bytes())?;
         self.u32(r.shape.glyphs.len())?;
-        for g in &r.shape.glyphs {
-            let units = face
-                .glyph_bounding_box(resume_fonts::GlyphId(g.id))
-                .map(|b| Rect {
-                    left: b.x_min.into(),
-                    top: -i64::from(b.y_max),
-                    right: b.x_max.into(),
-                    bottom: -i64::from(b.y_min),
-                });
+        for (g, glyph_box) in r.shape.glyphs.iter().zip(&boxes) {
+            let units = (*glyph_box).map(|b| Rect {
+                left: b.x_min.into(),
+                top: -i64::from(b.y_max),
+                right: b.x_max.into(),
+                bottom: -i64::from(b.y_min),
+            });
             self.u64(u64::from(g.id));
+
             self.u32(g.start)?;
             self.u32(g.end)?;
             self.i64(g.x);
@@ -338,6 +373,32 @@ impl RattleChecker {
         directory: &Path,
     ) -> Result<super::AcceptedPlan> {
         super::validate_evidence(doc, p, book, plan)?;
+        self.certify_unchecked(doc, p, book, plan, directory)
+    }
+
+    /// Certify a plan that was just produced by layout in this process. The
+    /// external checker still validates the complete RR1 evidence; only the
+    /// redundant in-process re-walk is skipped.
+    #[doc(hidden)]
+    pub fn certify_fresh(
+        &self,
+        doc: &Document,
+        p: &Profile,
+        book: &FontBook,
+        plan: &Plan,
+        directory: &Path,
+    ) -> Result<super::AcceptedPlan> {
+        self.certify_unchecked(doc, p, book, plan, directory)
+    }
+
+    fn certify_unchecked(
+        &self,
+        doc: &Document,
+        p: &Profile,
+        book: &FontBook,
+        plan: &Plan,
+        directory: &Path,
+    ) -> Result<super::AcceptedPlan> {
         let rr1 = encode_rattle(doc, p, book, plan)?;
         fs::create_dir_all(directory)?;
         let directory = directory.canonicalize()?;
@@ -359,17 +420,15 @@ impl RattleChecker {
             .and_then(|()| run_rattle_check(&binary, &input));
         fs::remove_file(&binary)?;
         ensure!(verdict?, "rattle checker rejected the layout");
+        let rr1_digest = digest(&rr1);
         let report = format!(
             "checker_sha256={}\nrr1_sha256={}\nverdict=true\n",
-            self.digest,
-            digest(&rr1)
+            self.digest, rr1_digest
         );
         fs::write(directory.join("proof.log"), &report)?;
-        Ok(super::AcceptedPlan::new(
-            doc.clone(),
-            p.clone(),
-            plan.clone(),
-            report,
-        ))
+        Ok(
+            super::AcceptedPlan::new(doc.clone(), p.clone(), plan.clone(), report)
+                .with_rr1_digest(rr1_digest),
+        )
     }
 }

@@ -64,52 +64,78 @@ fn export(args: &[String]) -> Result<()> {
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
     let result = (|| -> Result<()> {
-        let accepted = checker.certify(&doc, &p, &book, &plan, &staging)?;
-        bundle::write_json(&staging, "document.json", &doc)?;
-        bundle::write_json(&staging, "profile.json", &p)?;
-        bundle::write_json(&staging, "plan.json", &plan)?;
+        let accepted = checker.certify_fresh(&doc, &p, &book, &plan, &staging)?;
+        let mut artifacts = BTreeMap::new();
+        artifacts.insert(
+            "document.json".into(),
+            bundle::write_json(&staging, "document.json", &doc)?,
+        );
+        artifacts.insert(
+            "profile.json".into(),
+            bundle::write_json(&staging, "profile.json", &p)?,
+        );
+        artifacts.insert(
+            "plan.json".into(),
+            bundle::write_json(&staging, "plan.json", &plan)?,
+        );
         std::fs::create_dir(staging.join("fonts"))?;
+        let font_hashes = book.hashes();
         for (face, name) in [
             (Face::Regular, "regular"),
             (Face::Bold, "bold"),
             (Face::Italic, "italic"),
         ] {
             std::fs::write(staging.join(format!("fonts/{name}.otf")), book.data(face))?;
+            artifacts.insert(
+                format!("fonts/{name}.otf"),
+                font_hashes[face.index()].clone(),
+            );
         }
-        std::fs::write(
-            staging.join("fonts/LICENSE.txt"),
-            include_bytes!("../../../assets/fonts/LICENSE.txt"),
-        )?;
-        bundle::write_json(
-            &staging,
-            "fonts.json",
-            &serde_json::json!({
-                "family": "Linux Libertine O",
-                "face_index": 0,
-                "units_per_em": 1000,
-                "faces": ["regular", "bold", "italic"],
-                "sha256": book.hashes(),
-                "shaper": "harfrust 0.14.0",
-                "bounds": "ttf-parser 0.25.1; outward rounded, 2 grid units adapter envelope",
-                "features": "HarfRust defaults; smcp=1 for small_caps spans; no c2sc, fallback, or synthetic caps; static faces"
-            }),
-        )?;
-        std::fs::write(
-            staging.join("Cargo.lock"),
-            include_bytes!("../../../Cargo.lock"),
-        )?;
+        let license = include_bytes!("../../../assets/fonts/LICENSE.txt");
+        std::fs::write(staging.join("fonts/LICENSE.txt"), license)?;
+        artifacts.insert("fonts/LICENSE.txt".into(), digest(license));
+        artifacts.insert(
+            "fonts.json".into(),
+            bundle::write_json(
+                &staging,
+                "fonts.json",
+                &serde_json::json!({
+                    "family": "Linux Libertine O",
+                    "face_index": 0,
+                    "units_per_em": 1000,
+                    "faces": ["regular", "bold", "italic"],
+                    "sha256": font_hashes,
+                    "shaper": "harfrust 0.14.0",
+                    "bounds": "ttf-parser 0.25.1; outward rounded, 2 grid units adapter envelope",
+                    "features": "HarfRust defaults; smcp=1 for small_caps spans; no c2sc, fallback, or synthetic caps; static faces"
+                }),
+            )?,
+        );
+        let cargo_lock = include_bytes!("../../../Cargo.lock");
+        std::fs::write(staging.join("Cargo.lock"), cargo_lock)?;
+        artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
         let pdf = match &pdf_emitter {
             Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
             None => resume_pdf::emit(&accepted, &book)?,
         };
+        artifacts.insert("resume.pdf".into(), digest(&pdf));
         std::fs::write(staging.join("resume.pdf"), pdf)?;
         let audit = audit::audit_pdf(&staging.join("resume.pdf"), &doc, &p, &plan)?;
+        artifacts.insert("pdf-audit.txt".into(), digest(audit.as_bytes()));
         std::fs::write(staging.join("pdf-audit.txt"), audit)?;
+        artifacts.insert(
+            "layout.rr1".into(),
+            accepted
+                .rr1_digest()
+                .context("missing RR1 digest from certification")?
+                .to_owned(),
+        );
+        artifacts.insert("proof.log".into(), digest(accepted.report().as_bytes()));
         bundle::write_json(
             &staging,
             "manifest.json",
-            &bundle::manifest(
-                &staging,
+            &bundle::manifest_from_digests(
+                artifacts,
                 &plan,
                 checker.digest(),
                 pdf_emitter_digest.as_deref(),
@@ -198,7 +224,8 @@ fn verify(args: &[String]) -> Result<()> {
             }
             (None, None) => match manifest.pdf_encoding {
                 bundle::PdfEncoding::Absolute => resume_pdf::emit_legacy(&accepted, &book)?,
-                bundle::PdfEncoding::Compact => resume_pdf::emit(&accepted, &book)?,
+                bundle::PdfEncoding::Compact => resume_pdf::emit_compact(&accepted, &book)?,
+                bundle::PdfEncoding::Fast => resume_pdf::emit(&accepted, &book)?,
             },
         };
         ensure!(
@@ -259,10 +286,12 @@ fn export_pdf(args: &[String]) -> Result<()> {
     ensure!(options.is_empty(), "unknown export-pdf options");
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
-    let accepted = resume_proof::accepted_from_evidence(&doc, &p, &book, &plan, String::new())?;
     let bytes = match &pdf_emitter {
         Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
-        None => resume_pdf::emit(&accepted, &book)?,
+        None => {
+            let accepted = resume_proof::accepted_from_layout(&doc, &p, &plan, String::new());
+            resume_pdf::emit(&accepted, &book)?
+        }
     };
     std::fs::write(&out, &bytes)?;
     println!(
@@ -312,7 +341,7 @@ fn main() {
                  rattle-resume verify BUNDLE --rattle-checker PATH [--rattle-pdf-emitter PATH]\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume profile\n\n\
-                 Export requires Poppler (pdfinfo, pdftotext, pdffonts) and a proved Rattle checker executable.\n\
+                 Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
             );
             Ok(())

@@ -24,10 +24,9 @@ fn validate_runs(
 fn validate_evidence(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) -> Result<()> {
     doc.validate()?;
     p.validate()?;
+    let fonts = book.hashes();
     ensure!(
-        plan.schema == SCHEMA
-            && plan.revision == revision(doc, p, &book.hashes())?
-            && plan.fonts == book.hashes(),
+        plan.schema == SCHEMA && plan.revision == revision(doc, p, &fonts)? && plan.fonts == fonts,
         "stale schema, input revision, or font bundle"
     );
     ensure!(
@@ -109,6 +108,7 @@ pub struct AcceptedPlan {
     profile: Profile,
     plan: Plan,
     report: String,
+    rr1_digest: Option<String>,
 }
 
 impl AcceptedPlan {
@@ -118,7 +118,15 @@ impl AcceptedPlan {
             profile,
             plan,
             report,
+            rr1_digest: None,
         }
+    }
+    pub(crate) fn with_rr1_digest(mut self, digest: String) -> Self {
+        self.rr1_digest = Some(digest);
+        self
+    }
+    pub fn rr1_digest(&self) -> Option<&str> {
+        self.rr1_digest.as_deref()
     }
     pub fn document(&self) -> &Document {
         &self.document
@@ -151,6 +159,19 @@ pub fn accepted_from_evidence(
         plan.clone(),
         report,
     ))
+}
+
+/// Wrap a plan that was just produced in-process by `resume_layout::layout`.
+/// Fresh exports rely on the external checker for acceptance and skip the
+/// redundant in-process evidence re-walk.
+#[doc(hidden)]
+pub fn accepted_from_layout(
+    doc: &Document,
+    p: &Profile,
+    plan: &Plan,
+    report: String,
+) -> AcceptedPlan {
+    AcceptedPlan::new(doc.clone(), p.clone(), plan.clone(), report)
 }
 
 /// Validate the evidence chain for `plan` without running the external checker.

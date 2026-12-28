@@ -2,7 +2,7 @@
 mod rattle_input;
 mod stream;
 pub use rattle_input::{encode_rattle_pdf, run_rattle_pdf_emitter};
-pub use stream::audit_geometry;
+pub use stream::{audit_geometry, audit_pdf_bytes};
 
 use anyhow::{ensure, Context, Result};
 use krilla::tagging::{
@@ -69,6 +69,7 @@ fn draw_run(
     font: &Font,
     artifact: bool,
     links: &mut HashMap<usize, Identifier>,
+    batch: bool,
 ) -> Result<Option<TagGroup>> {
     let identifier = if artifact {
         surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(
@@ -77,9 +78,6 @@ fn draw_run(
     } else {
         surface.start_tagged(ContentTag::Span(SpanTag::empty()))
     };
-    // Absolute placement per cluster prevents line-long advance/TJ accumulation.
-    // Single-glyph clusters use a plain Tm/Tj. Shared clusters stay in one call so
-    // Krilla supplies one ActualText mapping for ligatures/combining marks.
     let mut start = 0;
     while start < r.shape.glyphs.len() {
         let first = &r.shape.glyphs[start];
@@ -91,29 +89,79 @@ fn draw_run(
             end - start <= 32,
             "unsupported cluster with more than 32 glyphs"
         );
-        let glyphs = r.shape.glyphs[start..end]
-            .iter()
-            .map(|g| {
-                KrillaGlyph::new(
-                    GlyphId::new(g.id.into()),
-                    0.0,
-                    (g.x - first.x) as f32 / r.shape.size as f32,
-                    -(g.y - first.y) as f32 / r.shape.size as f32,
-                    0.0,
-                    g.start..g.end,
-                    None,
-                )
-            })
-            .collect::<Vec<_>>();
-        surface.draw_glyphs(
-            Point::from_xy(f(r.x + first.x), f(r.y + first.y)),
-            &glyphs,
-            font.clone(),
-            &r.shape.text,
-            f(r.shape.size),
-            false,
-        );
         start = end;
+    }
+    if batch {
+        // Krilla emits one compact TJ run with per-glyph adjustments. Offsets stay
+        // relative to the first glyph so the absolute grid origin is not lost, while
+        // shared clusters still receive one ActualText mapping.
+        if let Some(first) = r.shape.glyphs.first() {
+            let offset = |delta: i64| -> f32 {
+                // Quantize to PDF's 1000-unit em space so grid-rounded glyph
+                // origins do not create tiny per-glyph TJ adjustments.
+                let units = (delta as f64 * 1000.0 / r.shape.size as f64).round() as i64;
+                units as f32 / 1000.0
+            };
+            let glyphs = r
+                .shape
+                .glyphs
+                .iter()
+                .map(|g| {
+                    KrillaGlyph::new(
+                        GlyphId::new(g.id.into()),
+                        0.0,
+                        offset(g.x - first.x),
+                        -(g.y - first.y) as f32 / r.shape.size as f32,
+                        0.0,
+                        g.start..g.end,
+                        None,
+                    )
+                })
+                .collect::<Vec<_>>();
+            surface.draw_glyphs(
+                Point::from_xy(f(r.x + first.x), f(r.y + first.y)),
+                &glyphs,
+                font.clone(),
+                &r.shape.text,
+                f(r.shape.size),
+                false,
+            );
+        }
+    } else {
+        // Absolute placement per cluster prevents line-long advance/TJ accumulation.
+        // Single-glyph clusters use a plain Tm/Tj. Shared clusters stay in one call so
+        // Krilla supplies one ActualText mapping for ligatures/combining marks.
+        let mut start = 0;
+        while start < r.shape.glyphs.len() {
+            let first = &r.shape.glyphs[start];
+            let mut end = start + 1;
+            while end < r.shape.glyphs.len() && r.shape.glyphs[end].start == first.start {
+                end += 1;
+            }
+            let glyphs = r.shape.glyphs[start..end]
+                .iter()
+                .map(|g| {
+                    KrillaGlyph::new(
+                        GlyphId::new(g.id.into()),
+                        0.0,
+                        (g.x - first.x) as f32 / r.shape.size as f32,
+                        -(g.y - first.y) as f32 / r.shape.size as f32,
+                        0.0,
+                        g.start..g.end,
+                        None,
+                    )
+                })
+                .collect::<Vec<_>>();
+            surface.draw_glyphs(
+                Point::from_xy(f(r.x + first.x), f(r.y + first.y)),
+                &glyphs,
+                font.clone(),
+                &r.shape.text,
+                f(r.shape.size),
+                false,
+            );
+            start = end;
+        }
     }
     surface.end_tagged();
     if artifact {
@@ -208,11 +256,28 @@ fn decorations(surface: &mut Surface<'_>, items: &[Decoration]) -> Result<()> {
 }
 
 pub fn emit(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
+    emit_with(accepted, book, true, true, false)
+}
+
+/// Replay the serialization used by bundles exported before batched/Krilla
+/// content-stream compression.
+pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
+    emit_with(accepted, book, false, false, true)
+}
+
+/// Previous compact encoding: absolute per-cluster glyph placement followed by
+/// lopdf stream compaction. Kept for replaying historical bundles.
+pub fn emit_compact(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
     stream::compact(&emit_legacy(accepted, book)?)
 }
 
-/// Replay the serialization used by bundles exported before stream compaction.
-pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
+fn emit_with(
+    accepted: &AcceptedPlan,
+    book: &FontBook,
+    batch: bool,
+    compress_content_streams: bool,
+    xmp_metadata: bool,
+) -> Result<Vec<u8>> {
     let p = accepted.profile();
     let plan = accepted.plan();
     ensure!(
@@ -221,11 +286,12 @@ pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> 
     );
     let fonts = [Face::Regular, Face::Bold, Face::Italic]
         .into_iter()
-        .map(|face| Font::new(book.data(face).to_vec().into(), 0).context("PDF font parsing"))
+        .map(|face| Font::new(book.data_arc(face).into(), 0).context("PDF font parsing"))
         .collect::<Result<Vec<_>>>()?;
     let mut document = Pdf::new_with(SerializeSettings {
         enable_tagging: true,
-        compress_content_streams: false,
+        compress_content_streams,
+        xmp_metadata,
         ..Default::default()
     });
     let mut tree = TagTree::new();
@@ -261,6 +327,7 @@ pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> 
                     &fonts[r.shape.face.index()],
                     page_index > 0,
                     &mut links,
+                    batch,
                 )? {
                     group.push(child);
                 }
@@ -297,6 +364,7 @@ pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> 
                     &fonts[r.shape.face.index()],
                     false,
                     &mut links,
+                    batch,
                 )? {
                     group.push(child);
                 }

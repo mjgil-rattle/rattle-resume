@@ -8,8 +8,8 @@
 A proof-checked résumé layout checker and a deterministic PDF résumé generator.
 
 - Project site: <https://mjgil-rattle.github.io/rattle-resume/>
-- Engineering write-up: [docs/blog2.md](docs/blog2.md) — proving the layout checker with Rattle, Z3, and Lean
-- Rattle PDF emission work in progress: [docs/RATTLE_PDF.md](docs/RATTLE_PDF.md)
+- Engineering write-up: [docs/BLOG.md](docs/BLOG.md) — proving the layout checker with Rattle, Z3, and Lean
+- Rattle PDF emission: [docs/RATTLE_PDF.md](docs/RATTLE_PDF.md)
 - Releases: <https://github.com/mjgil-rattle/rattle-resume/releases>
 
 `rattle-resume` has two halves:
@@ -42,8 +42,8 @@ included.
   maps, internal and external links, and byte-identical replay.
 - A machine-checkable `RR1` evidence format and a proved `resume_rattle_check`
   executable whose consistency is enforced by the bundle manifest.
-- An independent Poppler audit (`pdfinfo`, `pdftotext`, `pdffonts`) and a
-  geometry-origin audit of the emitted PDF operators.
+- An independent Poppler `pdftotext` audit plus in-process structure, font,
+  and glyph-origin geometry checks of the emitted PDF operators.
 - Examples: a one-page résumé and a multi-page CV, each with source JSON and a
   rendered PDF.
 
@@ -67,7 +67,7 @@ included.
 ## Prerequisites
 
 - Rust 1.94.1 (`rust-toolchain.toml` pins the toolchain).
-- Poppler utilities for the PDF audit: `pdfinfo`, `pdftotext`, `pdffonts`
+- Poppler `pdftotext` for the PDF audit
   (for example `apt-get install poppler-utils` or `brew install poppler`).
 - A proved `resume_rattle_check` executable:
   - use `prebuilt/resume_rattle_check-linux-x86_64` on x86-64 Linux, or
@@ -85,7 +85,7 @@ cargo build --release --locked
 ./target/release/rattle-resume export-rattle \
   --input examples/resume.json --out resume.rr1
 
-# Layout + Krilla/lopdf PDF only (no checker, Poppler audit or manifest)
+# Layout + Krilla PDF only (no checker, Poppler audit or manifest)
 ./target/release/rattle-resume export-pdf \
   --input examples/resume.json --out resume.pdf
 
@@ -147,24 +147,30 @@ or margins. See `docs/DESIGN.md` for the full discussion.
 
 ## Performance
 
-Same-host GitHub Actions native x86-64 benchmark (run `52362615557`, commit
-`1698b9d`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
+The `export-pdf` path emits batched Krilla text runs directly with Krilla
+content-stream compression; the legacy lopdf compaction path is kept only for
+verifying historical bundles.
+
+Same-host GitHub Actions native x86-64 benchmark (run `52401747917`, commit
+`818f985`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
 2-page CV):
 
-- Proved checker: **3.9 ms / 6.4 ms** direct, 4.5–5.0 MB peak RSS.
-- Layout + `RR1` only (`export-rattle`): **20.4 ms / 33.7 ms**.
-- Layout + Krilla + lopdf → PDF only (`export-pdf`): **45.6 ms / 80.8 ms**,
-  peak RSS 29.9 / 40.7 MB.
-- Full proof bundle (`export`): **86.3 ms / 125.8 ms**.
+- Proved checker: **1.2 ms / 2.4 ms** direct; `check` CLI **2.0 / 3.4 ms**.
+- Layout + `RR1` only (`export-rattle`): **10.6 ms / 15.4 ms**.
+- Layout + Krilla PDF only (`export-pdf`): **14.1 ms / 19.8 ms**, peak RSS
+  13.7 / 15.7 MB.
+- Full proof bundle (`export`): **28.8 ms / 39.8 ms**.
 - Typst 0.15.1 compile to PDF (same content, fonts and page counts):
-  **40.7 ms / 48.0 ms**, peak RSS 32.1 / 33.4 MB.
+  **41.1 ms / 49.1 ms**, peak RSS 32.1 / 33.5 MB.
 
-PDF-to-PDF, Rattle is roughly 1.1× slower on the one-page résumé and 1.7×
-slower on the two-page CV on the same runner. The one-time checker proof took
-10,337 s (11 steps) with the x86-64 Rattle preview kit under emulation on a
-4-vCPU aarch64 host; the proof record and checksums are in
-`docs/proof-verdict/`. Full methodology and caveats are in
-[docs/blog2.md](docs/blog2.md) and [docs/TIMINGS.md](docs/TIMINGS.md).
+PDF-to-PDF, Rattle is **2.9× faster on the one-page résumé and 2.5× faster on
+the two-page CV** on the same runner. The Rattle PDFs are slightly larger than
+Typst's (51,985 vs 50,559 bytes and 73,032 vs 69,043 bytes) because the fast
+encoder no longer repacks objects through lopdf. The one-time checker proof
+took **29.1 s** natively on the x86-64 CI runner (11 steps, 88.3 s CPU, 1.17 GB
+peak RSS) versus 10,337 s under emulation on a 4-vCPU aarch64 host; the proof
+record and checksums are in `docs/proof-verdict/`. Full methodology and caveats
+are in [docs/BLOG.md](docs/BLOG.md) and [docs/TIMINGS.md](docs/TIMINGS.md).
 
 ## Roadmap
 

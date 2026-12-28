@@ -20,7 +20,6 @@ fn bin() -> &'static str {
 fn have_poppler() -> bool {
     Command::new("pdfinfo").arg("-v").output().is_ok()
         && Command::new("pdftotext").arg("-v").output().is_ok()
-        && Command::new("pdffonts").arg("-v").output().is_ok()
 }
 
 fn fake_checker(dir: &Path, name: &str, verdict: &str) -> PathBuf {
@@ -437,7 +436,7 @@ fn export_verify_and_tamper_detection_with_a_supplied_checker() {
         data["rattle_checker_digest"],
         digest(&std::fs::read(&checker).unwrap())
     );
-    assert_eq!(data["pdf_encoding"], "compact");
+    assert_eq!(data["pdf_encoding"], "fast");
     assert_eq!(data["artifacts"].as_object().unwrap().len(), 13);
     assert!(data["guarantee"]
         .as_str()

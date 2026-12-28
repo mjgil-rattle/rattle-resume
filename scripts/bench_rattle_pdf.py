@@ -142,31 +142,65 @@ def encode_rp1(bundle):
     return bytes(w.out)
 
 
-def measure(cmd, runs):
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def summarize(values):
+    return {
+        "min_ms": round(min(values) * 1000, 3),
+        "median_ms": round(statistics.median(values) * 1000, 3),
+        "max_ms": round(max(values) * 1000, 3),
+    }
+
+
+def run_measured(cmd, out_path, runs):
     walls = []
     cpus = []
     digests = set()
     for _ in range(runs):
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         t0 = time.perf_counter()
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
         walls.append(time.perf_counter() - t0)
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         cpus.append((after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime))
-        digests.add(hashlib.sha256(pathlib.Path(cmd[2]).read_bytes()).hexdigest())
-    def summary(values):
-        return {
-            "min_ms": round(min(values) * 1000, 3),
-            "median_ms": round(statistics.median(values) * 1000, 3),
-            "max_ms": round(max(values) * 1000, 3),
-        }
+        digests.add(hashlib.sha256(pathlib.Path(out_path).read_bytes()).hexdigest())
     return {
         "runs": runs,
-        "wall": summary(walls),
-        "cpu": summary(cpus),
+        "wall": summarize(walls),
+        "cpu": summarize(cpus),
         "child_maxrss_kb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
         "deterministic": len(digests) == 1,
-        "size_bytes": pathlib.Path(cmd[2]).stat().st_size,
+        "size_bytes": pathlib.Path(out_path).stat().st_size,
+        "sha256": next(iter(digests)),
+    }
+
+
+def run_bundle_measured(prefix, out_dir_fmt, runs):
+    walls = []
+    cpus = []
+    digests = set()
+    size = 0
+    for i in range(runs):
+        out_dir = pathlib.Path(out_dir_fmt.format(i=i))
+        subprocess.run(["rm", "-rf", str(out_dir)], check=True)
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        t0 = time.perf_counter()
+        subprocess.run(prefix + ["--out", str(out_dir)], cwd=ROOT, capture_output=True, text=True, check=True)
+        walls.append(time.perf_counter() - t0)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpus.append((after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime))
+        pdf = out_dir / "resume.pdf"
+        digests.add(hashlib.sha256(pdf.read_bytes()).hexdigest())
+        size = pdf.stat().st_size
+        subprocess.run(["rm", "-rf", str(out_dir)], check=True)
+    return {
+        "runs": runs,
+        "wall": summarize(walls),
+        "cpu": summarize(cpus),
+        "child_maxrss_kb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+        "deterministic": len(digests) == 1,
+        "size_bytes": size,
         "sha256": next(iter(digests)),
     }
 
@@ -176,6 +210,8 @@ def main():
     parser.add_argument("--emitter", required=True)
     parser.add_argument("--bundle", action="append", default=[])
     parser.add_argument("--runs", type=int, default=10)
+    parser.add_argument("--cli", default=None)
+    parser.add_argument("--checker", default=None)
     args = parser.parse_args()
     results = {
         "machine": os.uname().machine,
@@ -197,8 +233,39 @@ def main():
                 str(fonts / "bold.otf"),
                 str(fonts / "italic.otf"),
             ]
-            subprocess.run(cmd, capture_output=True, text=True, check=True)
-            results[name] = measure(cmd, args.runs)
+            subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+            results[name] = {
+                "emitter": run_measured(cmd, out, args.runs),
+            }
+            if args.cli:
+                input_doc = ROOT / "examples" / f"{name}.json"
+                cli_pdf = pathlib.Path(temp) / f"{name}-cli.pdf"
+                pdf_cmd = [
+                    args.cli,
+                    "export-pdf",
+                    "--input",
+                    str(input_doc),
+                    "--out",
+                    str(cli_pdf),
+                    "--rattle-pdf-emitter",
+                    args.emitter,
+                ]
+                subprocess.run(pdf_cmd, cwd=ROOT, capture_output=True, text=True, check=True)
+                results[name]["cli_export_pdf"] = run_measured(pdf_cmd, cli_pdf, args.runs)
+                if args.checker:
+                    bundle_prefix = [
+                        args.cli,
+                        "export",
+                        "--input",
+                        str(input_doc),
+                        "--rattle-checker",
+                        args.checker,
+                        "--rattle-pdf-emitter",
+                        args.emitter,
+                    ]
+                    results[name]["cli_full_bundle"] = run_bundle_measured(
+                        bundle_prefix, str(pathlib.Path(temp) / f"{name}-bundle-{{i}}"), args.runs
+                    )
     print(json.dumps(results, indent=1))
 
 

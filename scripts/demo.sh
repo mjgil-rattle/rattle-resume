@@ -70,7 +70,8 @@ if [ -n "${RATTLE_PDF_EMITTER:-}" ]; then
   python3 scripts/bench_rattle_pdf.py \
     --emitter "$RATTLE_PDF_EMITTER" \
     --bundle "resume=$WORK/resume-bundle" \
-    --bundle "cv=$WORK/cv-bundle"
+    --bundle "cv=$WORK/cv-bundle" \
+    --cli "$BIN" --checker "$CHECKER"
 fi
 
 # On GitHub Actions (CI=true), also run the same-host Rattle-vs-Typst
