@@ -80,7 +80,7 @@ output:
 
 The final Rattle emitter is slightly **smaller than the original Krilla
 output** on both dummy examples (about 1.2% on the résumé and 0.4% on the CV)
-and **38–38.7× smaller** than the initial full-font Rattle output.
+and **33–39× smaller** than the initial full-font Rattle output.
 
 ## Timing (native x86-64, GitHub Actions)
 
