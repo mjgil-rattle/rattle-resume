@@ -82,21 +82,25 @@ The final Rattle emitter is slightly **smaller than the original Krilla
 output** on both dummy examples (about 1.2% on the résumé and 0.4% on the CV)
 and **38–38.7× smaller** than the initial full-font Rattle output.
 
-## Timing
+## Timing (native x86-64, GitHub Actions)
 
-The Rattle emitter is an x86-64 Linux binary. On this aarch64 development host
-it was timed through `qemu-x86_64` (release build, host load average ~35), so
-these are emulated upper bounds rather than native x86-64 numbers:
+Measured by `scripts/bench_rattle_pdf.py` on a native x86-64 Ubuntu GitHub
+Actions runner (no qemu), 10 runs per example after a warm-up:
 
-| Example | min | median | max |
-| --- | ---: | ---: | ---: |
-| résumé (1 page) | 0.83 s | 1.55 s | 2.27 s |
-| CV (2 pages) | 0.61 s | 1.35 s | 2.28 s |
+| Example | CPU time (median) | Wall time (min / median / max) | Peak RSS | PDF size |
+| --- | ---: | ---: | ---: | ---: |
+| résumé (1 page) | **6.56 ms** | 45.6 / 131.0 / 239.6 ms | 24.7 MB | **37,627 B** |
+| CV (2 pages) | **10.54 ms** | 10.8 / 120.2 / 120.9 ms | 27.3 MB | **47,946 B** |
 
-The debug Rattle build took about 2.7–4.1 s per example under the same qemu
-setup. The dominant cost is the in-Rattle deflate pass over the subset fonts;
-the earlier uncompressed emitter (debug, under qemu) ran in a median ~0.29 s.
-Native x86-64 speed was not measured in this environment.
+The CPU time is stable across runs (6.49–6.72 ms and 10.30–10.92 ms); the wall
+spread is runner scheduling/throttling noise, not work in the emitter. The
+emitter includes CFF subsetting, subr renumbering, dynamic-Huffman compression,
+object-stream packing and xref-stream generation.
+
+For comparison, the full Krilla Rust PNG-free PDF path was 23–41 ms wall in the
+same CI job's earlier layout/PDF stage benchmark (the Rattle emitter can be run
+inside the CLI with `--rattle-pdf-emitter`, which adds the Rust shaping/layout
+stage and Poppler audit around it).
 
 ## Known limitations (prototype)
 
