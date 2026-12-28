@@ -59,5 +59,5 @@ needs **~5 MB** rather than ~33 MB (the emulator dominates that RSS).
 Poppler and a runnable x86-64 checker). The x86-64 numbers above were produced
 in an x86_64 Modal sandbox with a clean clone at commit `6b1f86c`.
 
-A ready-to-enable GitHub Actions workflow is provided at
-`ci/github-actions.yml` (copy to `.github/workflows/ci.yml` to run it).
+GitHub Actions runs these steps on every push and pull request via
+`.github/workflows/ci.yml` (compiled from `ci/github-actions.yml`).

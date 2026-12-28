@@ -3,6 +3,7 @@
 [![License: 0BSD](https://img.shields.io/badge/license-0BSD-blue.svg)](LICENSE)
 [![Rust 1.94.1](https://img.shields.io/badge/rust-1.94.1-orange.svg)](rust-toolchain.toml)
 [![Release](https://img.shields.io/github/v/release/mjgil-rattle/rattle-resume)](https://github.com/mjgil-rattle/rattle-resume/releases)
+[![CI](https://github.com/mjgil-rattle/rattle-resume/actions/workflows/ci.yml/badge.svg)](https://github.com/mjgil-rattle/rattle-resume/actions/workflows/ci.yml)
 
 A proof-checked résumé layout checker and a deterministic PDF résumé generator.
 
