@@ -112,6 +112,36 @@ fn refresh_manifest_digest(bundle: &Path, name: &str) {
     std::fs::write(bundle.join("manifest.json"), canonical(&data).unwrap()).unwrap();
 }
 
+
+fn rattle_pdf_emitter() -> Option<PathBuf> {
+    let configured = std::env::var_os("RATTLE_PDF_EMITTER")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root().join("target/debug/resume_pdf_emit"));
+    if !configured.is_file() {
+        return None;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        Some(configured)
+    }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    {
+        let has_qemu = Command::new("qemu-x86_64")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        has_qemu.then_some(configured)
+    }
+    #[cfg(not(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "aarch64")
+    )))]
+    {
+        None
+    }
+}
+
 fn prebuilt_checker() -> Option<PathBuf> {
     let path = root().join("prebuilt/resume_rattle_check-linux-x86_64");
     if !path.is_file() {
@@ -973,6 +1003,96 @@ fn example_cv_bundle_contains_expected_artifact_set_and_links() {
     assert!(audit.contains("pages=2"));
     let verified = run_with_checker(&["verify", bundle.to_str().unwrap()], &checker);
     assert_ok(&verified, "verify");
+    let _ = std::fs::remove_dir_all(temp);
+}
+
+
+#[test]
+fn rattle_pdf_emitter_roundtrip_when_available() {
+    if !have_poppler() {
+        eprintln!("skipping: poppler-utils is not installed");
+        return;
+    }
+    let Some(emitter) = rattle_pdf_emitter() else {
+        eprintln!("skipping: Rattle PDF emitter is not built/runnable on this host");
+        return;
+    };
+    let temp = temp_dir("rattle-pdf");
+    let checker = fake_checker(&temp, "true", "true");
+    let bundle = temp.join("bundle");
+    let export = Command::new(bin())
+        .current_dir(root())
+        .env_remove("RATTLE_CHECKER")
+        .env_remove("RATTLE_PDF_EMITTER")
+        .args([
+            "export",
+            "--input",
+            "examples/resume.json",
+            "--out",
+            bundle.to_str().unwrap(),
+            "--rattle-checker",
+            checker.to_str().unwrap(),
+            "--rattle-pdf-emitter",
+            emitter.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_ok(&export, "export with Rattle PDF emitter");
+    let data = manifest(&bundle);
+    assert_eq!(
+        data["rattle_pdf_emitter_digest"],
+        digest(&std::fs::read(&emitter).unwrap())
+    );
+    let direct_pdf = temp.join("direct.pdf");
+    let direct = Command::new(bin())
+        .current_dir(root())
+        .env_remove("RATTLE_CHECKER")
+        .env_remove("RATTLE_PDF_EMITTER")
+        .args([
+            "export-pdf",
+            "--input",
+            "examples/resume.json",
+            "--out",
+            direct_pdf.to_str().unwrap(),
+            "--rattle-pdf-emitter",
+            emitter.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_ok(&direct, "export-pdf with Rattle PDF emitter");
+    assert_eq!(
+        std::fs::read(&direct_pdf).unwrap(),
+        std::fs::read(bundle.join("resume.pdf")).unwrap()
+    );
+    let verify = Command::new(bin())
+        .current_dir(root())
+        .env_remove("RATTLE_CHECKER")
+        .env_remove("RATTLE_PDF_EMITTER")
+        .args([
+            "verify",
+            bundle.to_str().unwrap(),
+            "--rattle-checker",
+            checker.to_str().unwrap(),
+            "--rattle-pdf-emitter",
+            emitter.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_ok(&verify, "verify with Rattle PDF emitter");
+    let missing = Command::new(bin())
+        .current_dir(root())
+        .env_remove("RATTLE_CHECKER")
+        .env_remove("RATTLE_PDF_EMITTER")
+        .args([
+            "verify",
+            bundle.to_str().unwrap(),
+            "--rattle-checker",
+            checker.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(stderr(&missing).contains("requires --rattle-pdf-emitter"));
     let _ = std::fs::remove_dir_all(temp);
 }
 

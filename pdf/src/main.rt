@@ -1,0 +1,2015 @@
+//! Native PDF emitter written in Rattle.
+//!
+//! Reads the flat `RP1` layout/run stream produced by the Rust generator,
+//! subsets the three OpenType faces in place (unused CFF charstrings are
+//! replaced with `endchar`, preserving glyph IDs), compresses streams with a
+//! fixed-Huffman DEFLATE encoder, and writes a tagged, deterministic PDF 1.7
+//! file using classic xref tables.
+
+#![targets("x86_64-linux")]
+
+#[derive(Drop)]
+struct Glyph {
+    id: u32,
+    x: i64,
+    y: i64,
+    first: u32,
+    last: u32,
+    width: u32,
+}
+
+#[derive(Drop)]
+struct Run {
+    x: i64,
+    y: i64,
+    face: u32,
+    size: i64,
+    text: Vec<u8>,
+    glyphs: Vec<Glyph>,
+    has_link: bool,
+    link_l: i64,
+    link_t: i64,
+    link_r: i64,
+    link_b: i64,
+    url: Vec<u8>,
+}
+
+#[derive(Drop)]
+struct Deco {
+    l: i64,
+    t: i64,
+    r: i64,
+    b: i64,
+    circle: bool,
+}
+
+#[derive(Drop)]
+struct Group {
+    runs: Vec<Run>,
+    decos: Vec<Deco>,
+}
+
+#[derive(Drop)]
+struct PageData {
+    header: Vec<Group>,
+    blocks: Vec<Group>,
+}
+
+#[derive(Drop)]
+struct Doc {
+    width: i64,
+    height: i64,
+    pages: Vec<PageData>,
+}
+
+#[derive(Drop)]
+struct MapEntry {
+    gid: u32,
+    hex: String,
+    width: u32,
+}
+
+#[derive(Drop)]
+struct LinkAnnot {
+    l: i64,
+    t: i64,
+    r: i64,
+    b: i64,
+    url: Vec<u8>,
+}
+
+#[derive(Drop)]
+struct SpanInfo {
+    page_id: u32,
+    mcid: u32,
+}
+
+#[derive(Drop)]
+struct Cursor<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    #[unconfined]
+    fn expect_byte(&mut self, expected: u8) -> Result<(), &'static str> {
+        if self.pos >= self.data.len() {
+            return Err("unexpected EOF");
+        }
+        if self.data[self.pos] != expected {
+            return Err("unexpected byte");
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
+    #[unconfined]
+    fn read_line_bytes(&mut self) -> Result<&'a [u8], &'static str> {
+        let start = self.pos;
+        while self.pos < self.data.len() && self.data[self.pos] != b'\n' {
+            self.pos += 1;
+        }
+        if self.pos >= self.data.len() {
+            return Err("missing newline");
+        }
+        let end = self.pos;
+        self.pos += 1;
+        Ok(&self.data[start..end])
+    }
+
+    #[unconfined]
+    fn expect_header(&mut self) -> Result<(), &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.len() == 3 && line[0] == b'R' && line[1] == b'P' && line[2] == b'1' {
+            Ok(())
+        } else {
+            Err("invalid RP1 magic header")
+        }
+    }
+
+    #[unconfined]
+    fn parse_u64(&mut self) -> Result<u64, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.is_empty() {
+            return Err("empty unsigned integer");
+        }
+        let mut acc: u64 = 0;
+        let mut i = 0;
+        while i < line.len() {
+            let b = line[i];
+            if b < b'0' || b > b'9' {
+                return Err("invalid digit in unsigned integer");
+            }
+            let d = (b - b'0') as u64;
+            acc = acc
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(d))
+                .ok_or("unsigned integer overflow")?;
+            i += 1;
+        }
+        Ok(acc)
+    }
+
+    #[unconfined]
+    fn parse_u32(&mut self) -> Result<u32, &'static str> {
+        let v = self.parse_u64()?;
+        if v > (u32::MAX as u64) {
+            return Err("u32 overflow");
+        }
+        Ok(v as u32)
+    }
+
+    #[unconfined]
+    fn parse_usize(&mut self) -> Result<usize, &'static str> {
+        let v = self.parse_u32()?;
+        Ok(v as usize)
+    }
+
+    #[unconfined]
+    fn parse_i64(&mut self) -> Result<i64, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.is_empty() {
+            return Err("empty signed integer");
+        }
+        let mut i = 0;
+        let neg = if line[0] == b'-' {
+            i = 1;
+            true
+        } else {
+            false
+        };
+        if i >= line.len() {
+            return Err("missing digits after '-'");
+        }
+        let mut acc: u64 = 0;
+        let limit: u64 = if neg {
+            9223372036854775808
+        } else {
+            9223372036854775807
+        };
+        while i < line.len() {
+            let b = line[i];
+            if b < b'0' || b > b'9' {
+                return Err("invalid digit in signed integer");
+            }
+            let d = (b - b'0') as u64;
+            acc = acc
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(d))
+                .ok_or("signed integer overflow")?;
+            if acc > limit {
+                return Err("i64 overflow");
+            }
+            i += 1;
+        }
+        if neg {
+            if acc == 9223372036854775808 {
+                Ok(i64::MIN)
+            } else {
+                Ok(-(acc as i64))
+            }
+        } else {
+            Ok(acc as i64)
+        }
+    }
+
+    #[unconfined]
+    fn parse_bool(&mut self) -> Result<bool, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.len() == 1 && line[0] == b'0' {
+            Ok(false)
+        } else if line.len() == 1 && line[0] == b'1' {
+            Ok(true)
+        } else {
+            Err("invalid boolean")
+        }
+    }
+
+    #[unconfined]
+    fn parse_bytes(&mut self) -> Result<Vec<u8>, &'static str> {
+        let len = self.parse_usize()?;
+        if self.pos > self.data.len() {
+            return Err("cursor past EOF");
+        }
+        let avail = self.data.len() - self.pos;
+        if len > avail {
+            return Err("byte payload exceeds input length");
+        }
+        let end = self.pos + len;
+        let mut out = Vec::with_capacity(len);
+        let mut i = self.pos;
+        while i < end {
+            out.push(self.data[i]);
+            i += 1;
+        }
+        self.pos = end;
+        self.expect_byte(b'\n')?;
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_glyph(&mut self) -> Result<Glyph, &'static str> {
+        let id = self.parse_u32()?;
+        let x = self.parse_i64()?;
+        let y = self.parse_i64()?;
+        let first = self.parse_u32()?;
+        let last = self.parse_u32()?;
+        let width = self.parse_u32()?;
+        Ok(Glyph {
+            id,
+            x,
+            y,
+            first,
+            last,
+            width,
+        })
+    }
+
+    #[unconfined]
+    fn parse_run(&mut self) -> Result<Run, &'static str> {
+        let x = self.parse_i64()?;
+        let y = self.parse_i64()?;
+        let face = self.parse_u32()?;
+        let size = self.parse_i64()?;
+        let text = self.parse_bytes()?;
+        let glyph_count = self.parse_usize()?;
+        let mut glyphs = Vec::new();
+        let mut i = 0;
+        while i < glyph_count {
+            glyphs.push(self.parse_glyph()?);
+            i += 1;
+        }
+        let has_link = self.parse_bool()?;
+        let mut link_l = 0;
+        let mut link_t = 0;
+        let mut link_r = 0;
+        let mut link_b = 0;
+        let mut url = Vec::new();
+        if has_link {
+            link_l = self.parse_i64()?;
+            link_t = self.parse_i64()?;
+            link_r = self.parse_i64()?;
+            link_b = self.parse_i64()?;
+            url = self.parse_bytes()?;
+        }
+        Ok(Run {
+            x,
+            y,
+            face,
+            size,
+            text,
+            glyphs,
+            has_link,
+            link_l,
+            link_t,
+            link_r,
+            link_b,
+            url,
+        })
+    }
+
+    #[unconfined]
+    fn parse_deco(&mut self) -> Result<Deco, &'static str> {
+        let l = self.parse_i64()?;
+        let t = self.parse_i64()?;
+        let r = self.parse_i64()?;
+        let b = self.parse_i64()?;
+        let circle = self.parse_bool()?;
+        Ok(Deco { l, t, r, b, circle })
+    }
+
+    #[unconfined]
+    fn parse_group(&mut self) -> Result<Group, &'static str> {
+        let run_count = self.parse_usize()?;
+        let mut runs = Vec::new();
+        let mut i = 0;
+        while i < run_count {
+            runs.push(self.parse_run()?);
+            i += 1;
+        }
+        let deco_count = self.parse_usize()?;
+        let mut decos = Vec::new();
+        let mut j = 0;
+        while j < deco_count {
+            decos.push(self.parse_deco()?);
+            j += 1;
+        }
+        Ok(Group { runs, decos })
+    }
+
+    #[unconfined]
+    fn parse_page(&mut self) -> Result<PageData, &'static str> {
+        let header_count = self.parse_usize()?;
+        let mut header = Vec::new();
+        let mut i = 0;
+        while i < header_count {
+            header.push(self.parse_group()?);
+            i += 1;
+        }
+        let block_count = self.parse_usize()?;
+        let mut blocks = Vec::new();
+        let mut j = 0;
+        while j < block_count {
+            blocks.push(self.parse_group()?);
+            j += 1;
+        }
+        Ok(PageData { header, blocks })
+    }
+
+    #[unconfined]
+    fn parse_doc(&mut self) -> Result<Doc, &'static str> {
+        self.expect_header()?;
+        let width = self.parse_i64()?;
+        let height = self.parse_i64()?;
+        let page_count = self.parse_usize()?;
+        let mut pages = Vec::new();
+        let mut i = 0;
+        while i < page_count {
+            pages.push(self.parse_page()?);
+            i += 1;
+        }
+        if self.pos != self.data.len() {
+            return Err("trailing bytes after RP1 input");
+        }
+        Ok(Doc {
+            width,
+            height,
+            pages,
+        })
+    }
+}
+
+#[unconfined]
+fn utf16_hex(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i] as u32;
+        let mut cp: u32 = 0;
+        let mut n: usize = 1;
+        if b < 0x80 {
+            cp = b;
+            n = 1;
+        } else if (b & 0xE0) == 0xC0 {
+            cp = b & 0x1F;
+            n = 2;
+        } else if (b & 0xF0) == 0xE0 {
+            cp = b & 0x0F;
+            n = 3;
+        } else if (b & 0xF8) == 0xF0 {
+            cp = b & 0x07;
+            n = 4;
+        } else {
+            cp = 0xFFFD;
+            n = 1;
+        }
+        if i + n > bytes.len() {
+            cp = 0xFFFD;
+            n = bytes.len() - i;
+        } else {
+            let mut j = 1;
+            while j < n {
+                cp = (cp << 6) | ((bytes[i + j] as u32) & 0x3F);
+                j += 1;
+            }
+        }
+        i += n;
+        if cp <= 0xFFFF {
+            if cp >= 0xD800 && cp <= 0xDFFF {
+                cp = 0xFFFD;
+            }
+            let s = format!("{:04X}", cp);
+            out.push_str(&s);
+        } else {
+            let v = cp - 0x10000;
+            let hi = 0xD800 + (v >> 10);
+            let lo = 0xDC00 + (v & 0x3FF);
+            let s = format!("{:04X}{:04X}", hi, lo);
+            out.push_str(&s);
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn hex_bytes(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let s = format!("{:02X}", bytes[i] as u32);
+        out.push_str(&s);
+        i += 1;
+    }
+    out
+}
+
+#[unconfined]
+fn fmt_pt(v: i64) -> String {
+    let scaled: i64 = if v >= 0 {
+        (v * 100000 + 2048) / 4096
+    } else {
+        -(((-v) * 100000 + 2048) / 4096)
+    };
+    let neg = scaled < 0;
+    let a = if neg { -scaled } else { scaled };
+    let whole = a / 100000;
+    let frac = a % 100000;
+    if neg && whole == 0 {
+        let s = format!("-0.{:05}", frac);
+        s
+    } else if neg {
+        let s = format!("-{}.{:05}", whole, frac);
+        s
+    } else {
+        let s = format!("{}.{:05}", whole, frac);
+        s
+    }
+}
+
+#[unconfined]
+fn push_str_bytes(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(s.as_bytes());
+}
+
+#[unconfined]
+fn clone_bytes(src: &Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < src.len() {
+        out.push(src[i]);
+        i += 1;
+    }
+    out
+}
+
+#[unconfined]
+fn str_bytes(s: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(s.as_bytes());
+    out
+}
+
+#[unconfined]
+fn count_group_links(g: &Group) -> u32 {
+    let mut n = 0u32;
+    let mut i = 0;
+    while i < g.runs.len() {
+        if g.runs[i].has_link {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+#[unconfined]
+fn count_group_runs(g: &Group) -> u32 {
+    g.runs.len() as u32
+}
+
+#[unconfined]
+fn count_page_links(p: &PageData) -> u32 {
+    let mut n = 0u32;
+    let mut i = 0;
+    while i < p.header.len() {
+        n += count_group_links(&p.header[i]);
+        i += 1;
+    }
+    let mut j = 0;
+    while j < p.blocks.len() {
+        n += count_group_links(&p.blocks[j]);
+        j += 1;
+    }
+    n
+}
+
+#[unconfined]
+fn count_page_mcids(p: &PageData, page_index: usize) -> u32 {
+    let mut n = 0u32;
+    if page_index == 0 {
+        let mut i = 0;
+        while i < p.header.len() {
+            n += count_group_runs(&p.header[i]);
+            i += 1;
+        }
+    }
+    let mut j = 0;
+    while j < p.blocks.len() {
+        n += count_group_runs(&p.blocks[j]);
+        j += 1;
+    }
+    n
+}
+
+#[unconfined]
+fn map_has(entries: &Vec<MapEntry>, gid: u32) -> bool {
+    let mut i = 0;
+    while i < entries.len() {
+        if entries[i].gid == gid {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[unconfined]
+fn add_run_to_map(entries: &mut Vec<MapEntry>, run: &Run) {
+    let mut i = 0;
+    while i < run.glyphs.len() {
+        let g = &run.glyphs[i];
+        if !map_has(entries, g.id) {
+            let first = g.first as usize;
+            let last = g.last as usize;
+            let hex = if first <= last && last <= run.text.len() {
+                utf16_hex(&run.text[first..last])
+            } else {
+                let s = "FFFD";
+                String::from(s)
+            };
+            let entry = MapEntry {
+                gid: g.id,
+                hex,
+                width: g.width,
+            };
+            entries.push(entry);
+        }
+        i += 1;
+    }
+}
+
+#[unconfined]
+fn build_tounicode(entries: &Vec<MapEntry>) -> String {
+    let mut out = String::new();
+    out.push_str("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo 3 dict dup begin /Registry (Adobe) def /Ordering (UCS) def /Supplement 0 def end def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+    if entries.is_empty() {
+        out.push_str("1 beginbfchar\n<0000> <FFFD>\nendbfchar\n");
+    } else {
+        let mut start = 0usize;
+        while start < entries.len() {
+            let mut end = start + 100;
+            if end > entries.len() {
+                end = entries.len();
+            }
+            let count = end - start;
+            let head = format!("{} beginbfchar\n", count);
+            out.push_str(&head);
+            let mut i = start;
+            while i < end {
+                let line = format!("<{:04X}> <{}>\n", entries[i].gid, entries[i].hex);
+                out.push_str(&line);
+                i += 1;
+            }
+            out.push_str("endbfchar\n");
+            start = end;
+        }
+    }
+    out.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    out
+}
+
+#[unconfined]
+fn build_widths(entries: &Vec<MapEntry>) -> String {
+    let mut out = String::from("[");
+    let mut i = 0;
+    while i < entries.len() {
+        let item = format!("{} [{}]", entries[i].gid, entries[i].width);
+        out.push_str(&item);
+        if i + 1 < entries.len() {
+            out.push(' ');
+        }
+        i += 1;
+    }
+    out.push(']');
+    out
+}
+
+#[unconfined]
+fn ellipse_append(path: &mut String, l: i64, t: i64, r: i64, b: i64) {
+    let cx = (l + r) / 2;
+    let cy = (t + b) / 2;
+    let rx = (r - l) / 2;
+    let ry = (b - t) / 2;
+    let mut big = rx;
+    if ry > big {
+        big = ry;
+    }
+    let c = (big * 5523) / 10000;
+    let mut dx = rx;
+    if dx < 1 {
+        dx = 1;
+    }
+    let mut dy = ry;
+    if dy < 1 {
+        dy = 1;
+    }
+    let cxoff = c * rx / dx;
+    let cyoff = c * ry / dy;
+    let s = format!(
+        "{} {} m\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\n{} {} {} {} {} {} c\nh\n",
+        fmt_pt(cx),
+        fmt_pt(t),
+        fmt_pt(cx + cxoff),
+        fmt_pt(t),
+        fmt_pt(r),
+        fmt_pt(cy - cyoff),
+        fmt_pt(r),
+        fmt_pt(cy),
+        fmt_pt(r),
+        fmt_pt(cy + cyoff),
+        fmt_pt(cx + cxoff),
+        fmt_pt(b),
+        fmt_pt(cx),
+        fmt_pt(b),
+        fmt_pt(cx - cxoff),
+        fmt_pt(b),
+        fmt_pt(l),
+        fmt_pt(cy + cyoff),
+        fmt_pt(l),
+        fmt_pt(cy),
+        fmt_pt(l),
+        fmt_pt(cy - cyoff),
+        fmt_pt(cx - cxoff),
+        fmt_pt(t),
+        fmt_pt(cx),
+        fmt_pt(t)
+    );
+    path.push_str(&s);
+}
+
+#[unconfined]
+fn render_decorations(content: &mut String, decos: &Vec<Deco>) {
+    if decos.is_empty() {
+        return;
+    }
+    content.push_str("/Artifact <</Type/Layout>> BDC\nq\n0 g\n");
+    let mut i = 0;
+    while i < decos.len() {
+        let d = &decos[i];
+        if d.circle {
+            ellipse_append(content, d.l, d.t, d.r, d.b);
+            let inset = 2048;
+            if d.r - d.l > inset * 2 && d.b - d.t > inset * 2 {
+                ellipse_append(content, d.l + inset, d.t + inset, d.r - inset, d.b - inset);
+            }
+            content.push_str("f*\n");
+        } else {
+            let s = format!(
+                "{} {} m\n{} {} l\n{} {} l\n{} {} l\nh\nf\n",
+                fmt_pt(d.l),
+                fmt_pt(d.t),
+                fmt_pt(d.r),
+                fmt_pt(d.t),
+                fmt_pt(d.r),
+                fmt_pt(d.b),
+                fmt_pt(d.l),
+                fmt_pt(d.b)
+            );
+            content.push_str(&s);
+        }
+        i += 1;
+    }
+    content.push_str("Q\nEMC\n");
+}
+
+#[unconfined]
+fn render_run(content: &mut String, run: &Run, tagged: bool, mcid: u32) {
+    if tagged {
+        let s = format!("/Span <</MCID {}>> BDC\n", mcid);
+        content.push_str(&s);
+    } else {
+        content.push_str("/Artifact <</Type/Header>> BDC\n");
+    }
+    content.push_str("q\n0 g\nBT\n0 Tr\n");
+    let fsel = format!("/F{} {} Tf\n", run.face, fmt_pt(run.size));
+    content.push_str(&fsel);
+    let mut i = 0;
+    while i < run.glyphs.len() {
+        let g = &run.glyphs[i];
+        let gx = run.x + g.x;
+        let gy = run.y + g.y;
+        let tm = format!("1 0 0 -1 {} {} Tm\n", fmt_pt(gx), fmt_pt(gy));
+        content.push_str(&tm);
+        let show = format!("<{:04X}> Tj\n", g.id);
+        content.push_str(&show);
+        i += 1;
+    }
+    content.push_str("ET\nQ\nEMC\n");
+}
+
+#[unconfined]
+fn render_page_content(
+    doc: &Doc,
+    page_index: usize,
+    page_id: u32,
+    spans: &mut Vec<SpanInfo>,
+    links: &mut Vec<LinkAnnot>,
+) -> String {
+    let page = &doc.pages[page_index];
+    let mut content = String::new();
+    let h = fmt_pt(doc.height);
+    let head = format!("q\n1 0 0 -1 0 {} cm\n", h);
+    content.push_str(&head);
+    let mut mcid = 0u32;
+    let header_tagged = page_index == 0;
+    let mut i = 0;
+    while i < page.header.len() {
+        let g = &page.header[i];
+        let mut j = 0;
+        while j < g.runs.len() {
+            let r = &g.runs[j];
+            if r.has_link {
+                let link = LinkAnnot {
+                    l: r.link_l,
+                    t: r.link_t,
+                    r: r.link_r,
+                    b: r.link_b,
+                    url: clone_bytes(&r.url),
+                };
+                links.push(link);
+            }
+            if header_tagged {
+                let info = SpanInfo {
+                    page_id,
+                    mcid,
+                };
+                spans.push(info);
+                render_run(&mut content, r, true, mcid);
+                mcid += 1;
+            } else {
+                render_run(&mut content, r, false, 0);
+            }
+            j += 1;
+        }
+        render_decorations(&mut content, &g.decos);
+        i += 1;
+    }
+    let mut b = 0;
+    while b < page.blocks.len() {
+        let g = &page.blocks[b];
+        let mut j = 0;
+        while j < g.runs.len() {
+            let r = &g.runs[j];
+            if r.has_link {
+                let link = LinkAnnot {
+                    l: r.link_l,
+                    t: r.link_t,
+                    r: r.link_r,
+                    b: r.link_b,
+                    url: clone_bytes(&r.url),
+                };
+                links.push(link);
+            }
+            let info = SpanInfo {
+                page_id,
+                mcid,
+            };
+            spans.push(info);
+            render_run(&mut content, r, true, mcid);
+            mcid += 1;
+            j += 1;
+        }
+        render_decorations(&mut content, &g.decos);
+        b += 1;
+    }
+    content.push_str("Q\n");
+    content
+}
+
+#[unconfined]
+fn set_object(objects: &mut Vec<Vec<u8>>, id: u32, data: Vec<u8>) {
+    objects[(id - 1) as usize] = data;
+}
+
+#[derive(Drop)]
+struct BitWriter {
+    out: Vec<u8>,
+    buf: u32,
+    cnt: u32,
+}
+
+#[unconfined]
+fn bw_write(bw: &mut BitWriter, val: u32, nbits: u32) {
+    if nbits == 0 {
+        return;
+    }
+    let mut n = nbits;
+    let mut v = val;
+    while n > 0 {
+        let take = if n > 16 { 16 } else { n };
+        let mask: u32 = (1u32 << take) - 1;
+        bw.buf |= (v & mask) << bw.cnt;
+        bw.cnt += take;
+        v >>= take;
+        n -= take;
+        while bw.cnt >= 8 {
+            bw.out.push((bw.buf & 0xFF) as u8);
+            bw.buf >>= 8;
+            bw.cnt -= 8;
+        }
+    }
+}
+
+#[unconfined]
+fn bw_flush(bw: &mut BitWriter) {
+    if bw.cnt > 0 {
+        bw.out.push((bw.buf & 0xFF) as u8);
+        bw.buf = 0;
+        bw.cnt = 0;
+    }
+}
+
+#[unconfined]
+fn reverse_bits(code: u32, nbits: u32) -> u32 {
+    let mut out = 0u32;
+    let mut i = 0u32;
+    while i < nbits {
+        out = (out << 1) | ((code >> i) & 1);
+        i += 1;
+    }
+    out
+}
+
+#[unconfined]
+fn bw_fixed_symbol(bw: &mut BitWriter, sym: u32) {
+    let mut code = 0u32;
+    let mut nbits = 0u32;
+    if sym <= 143 {
+        code = 0x30 + sym;
+        nbits = 8;
+    } else if sym <= 255 {
+        code = 0x190 + (sym - 144);
+        nbits = 9;
+    } else if sym <= 279 {
+        code = sym - 256;
+        nbits = 7;
+    } else {
+        code = 0xC0 + (sym - 280);
+        nbits = 8;
+    }
+    bw_write(bw, reverse_bits(code, nbits), nbits);
+}
+
+#[unconfined]
+fn adler32(data: &[u8]) -> u32 {
+    let mut s1: u64 = 1;
+    let mut s2: u64 = 0;
+    let mut i = 0usize;
+    while i < data.len() {
+        s1 = (s1 + data[i] as u64) % 65521;
+        s2 = (s2 + s1) % 65521;
+        i += 1;
+    }
+    ((s2 as u32) << 16) | (s1 as u32)
+}
+
+#[unconfined]
+fn hash3(data: &[u8], pos: usize) -> usize {
+    let a = data[pos] as u32;
+    let b = data[pos + 1] as u32;
+    let c = data[pos + 2] as u32;
+    (((a << 10) ^ (b << 5) ^ c) & 32767) as usize
+}
+
+#[unconfined]
+fn hash_insert(data: &[u8], pos: usize, head: &mut Vec<i32>, prev: &mut Vec<i32>) {
+    if pos + 2 >= data.len() {
+        return;
+    }
+    let h = hash3(data, pos);
+    prev[pos] = head[h];
+    head[h] = pos as i32;
+}
+
+#[unconfined]
+fn zlib_compress(data: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    out.push(0x78);
+    out.push(0x01);
+    let mut bw = BitWriter {
+        out,
+        buf: 0,
+        cnt: 0,
+    };
+    // final block, fixed Huffman
+    bw_write(&mut bw, 1, 1);
+    bw_write(&mut bw, 1, 2);
+
+    let len_bases: Vec<u32> = vec![
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99,
+        115, 131, 163, 195, 227, 258,
+    ];
+    let len_extra: Vec<u32> = vec![
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+    ];
+    let dist_bases: Vec<u32> = vec![
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025,
+        1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    ];
+    let dist_extra: Vec<u32> = vec![
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11,
+        12, 12, 13, 13,
+    ];
+
+    let n = data.len();
+    let mut head: Vec<i32> = Vec::new();
+    let mut hi = 0usize;
+    while hi < 32768 {
+        head.push(-1);
+        hi += 1;
+    }
+    let mut prev: Vec<i32> = Vec::new();
+    let mut pi = 0usize;
+    while pi < n {
+        prev.push(-1);
+        pi += 1;
+    }
+    let mut pos = 0usize;
+    while pos < n {
+        let mut best_len = 0usize;
+        let mut best_dist = 0usize;
+        if pos + 2 < n {
+            let h = hash3(data, pos);
+            let mut cur = head[h];
+            let mut steps = 0u32;
+            while cur >= 0 && steps < 64 {
+                let c = cur as usize;
+                let dist = pos - c;
+                if dist > 32768 {
+                    break;
+                }
+                let mut maxl = n - pos;
+                if maxl > 258 {
+                    maxl = 258;
+                }
+                if data[c] == data[pos]
+                    && data[c + 1] == data[pos + 1]
+                    && data[c + 2] == data[pos + 2]
+                {
+                    let mut l = 3usize;
+                    while l < maxl && data[c + l] == data[pos + l] {
+                        l += 1;
+                    }
+                    if l > best_len {
+                        best_len = l;
+                        best_dist = dist;
+                        if l >= 128 {
+                            break;
+                        }
+                    }
+                }
+                cur = prev[c];
+                steps += 1;
+            }
+        }
+        if best_len >= 3 {
+            // length symbol
+            let mut li = 0usize;
+            while li + 1 < len_bases.len() && len_bases[li + 1] <= best_len as u32 {
+                li += 1;
+            }
+            bw_fixed_symbol(&mut bw, 257 + li as u32);
+            let extra_bits = len_extra[li];
+            if extra_bits > 0 {
+                bw_write(&mut bw, (best_len as u32) - len_bases[li], extra_bits);
+            }
+            // distance symbol
+            let mut di = 0usize;
+            while di + 1 < dist_bases.len() && dist_bases[di + 1] <= best_dist as u32 {
+                di += 1;
+            }
+            bw_write(&mut bw, reverse_bits(di as u32, 5), 5);
+            let dextra = dist_extra[di];
+            if dextra > 0 {
+                bw_write(&mut bw, (best_dist as u32) - dist_bases[di], dextra);
+            }
+            let mut k = 0usize;
+            while k < best_len {
+                hash_insert(data, pos + k, &mut head, &mut prev);
+                k += 1;
+            }
+            pos += best_len;
+        } else {
+            bw_fixed_symbol(&mut bw, data[pos] as u32);
+            hash_insert(data, pos, &mut head, &mut prev);
+            pos += 1;
+        }
+    }
+    bw_fixed_symbol(&mut bw, 256);
+    bw_flush(&mut bw);
+    let ad = adler32(data);
+    bw.out.push(((ad >> 24) & 0xFF) as u8);
+    bw.out.push(((ad >> 16) & 0xFF) as u8);
+    bw.out.push(((ad >> 8) & 0xFF) as u8);
+    bw.out.push((ad & 0xFF) as u8);
+    bw.out
+}
+
+#[derive(Drop)]
+struct IndexInfo {
+    count: u32,
+    off_size: u32,
+    offsets_start: usize,
+    data_start: usize,
+    end: usize,
+}
+
+#[unconfined]
+fn be16(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 8) | (data[pos + 1] as u32)
+}
+
+#[unconfined]
+fn be32(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | (data[pos + 3] as u32)
+}
+
+#[unconfined]
+fn put_be16(out: &mut Vec<u8>, v: u32) {
+    out.push(((v >> 8) & 0xFF) as u8);
+    out.push((v & 0xFF) as u8);
+}
+
+#[unconfined]
+fn put_be32(out: &mut Vec<u8>, v: u32) {
+    out.push(((v >> 24) & 0xFF) as u8);
+    out.push(((v >> 16) & 0xFF) as u8);
+    out.push(((v >> 8) & 0xFF) as u8);
+    out.push((v & 0xFF) as u8);
+}
+
+#[unconfined]
+fn put_be_n(out: &mut Vec<u8>, v: u32, n: usize) {
+    let mut i = 0usize;
+    while i < n {
+        let shift = ((n - 1 - i) * 8) as u32;
+        out.push(((v >> shift) & 0xFF) as u8);
+        i += 1;
+    }
+}
+
+#[unconfined]
+fn read_offset(data: &[u8], pos: usize, osz: usize) -> u32 {
+    let mut v = 0u32;
+    let mut i = 0usize;
+    while i < osz {
+        v = (v << 8) | (data[pos + i] as u32);
+        i += 1;
+    }
+    v
+}
+
+#[unconfined]
+fn read_index_info(data: &[u8], pos: usize) -> IndexInfo {
+    let count = be16(data, pos);
+    if count == 0 {
+        return IndexInfo {
+            count: 0,
+            off_size: 0,
+            offsets_start: pos + 2,
+            data_start: pos + 2,
+            end: pos + 2,
+        };
+    }
+    let osz = data[pos + 2] as u32;
+    let offsets_start = pos + 3;
+    let osz_u = osz as usize;
+    let count_u = count as usize;
+    let data_start = pos + 3 + (count_u + 1) * osz_u - 1;
+    let last = read_offset(data, offsets_start + count_u * osz_u, osz_u);
+    let end = data_start + last as usize;
+    IndexInfo {
+        count,
+        off_size: osz,
+        offsets_start,
+        data_start,
+        end,
+    }
+}
+
+#[unconfined]
+fn index_item_bounds(data: &[u8], info: &IndexInfo, i: usize) -> (usize, usize) {
+    let osz = info.off_size as usize;
+    let a = read_offset(data, info.offsets_start + i * osz, osz) as usize;
+    let b = read_offset(data, info.offsets_start + (i + 1) * osz, osz) as usize;
+    (info.data_start + a, info.data_start + b)
+}
+
+#[unconfined]
+fn copy_range(data: &[u8], start: usize, end: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = start;
+    while i < end {
+        out.push(data[i]);
+        i += 1;
+    }
+    out
+}
+
+#[unconfined]
+fn build_single_index(data: &[u8]) -> Vec<u8> {
+    let maxv = (data.len() + 1) as u32;
+    let osz: usize = if maxv <= 255 {
+        1
+    } else if maxv <= 65535 {
+        2
+    } else if maxv <= 16777215 {
+        3
+    } else {
+        4
+    };
+    let mut out = Vec::new();
+    put_be16(&mut out, 1);
+    out.push(osz as u8);
+    put_be_n(&mut out, 1, osz);
+    put_be_n(&mut out, maxv, osz);
+    out.extend_from_slice(data);
+    out
+}
+
+#[unconfined]
+fn dict_enc_int5(out: &mut Vec<u8>, v: i64) {
+    out.push(29);
+    put_be32(out, v as u32);
+}
+
+#[unconfined]
+fn top_dict_op_args(td: &[u8], wanted: u8) -> Vec<i64> {
+    let mut stack: Vec<i64> = Vec::new();
+    let mut i = 0usize;
+    while i < td.len() {
+        let b = td[i];
+        if b <= 21 {
+            if b == wanted {
+                return stack;
+            }
+            stack.clear();
+            i += 1;
+        } else if b == 12 {
+            stack.clear();
+            i += 2;
+        } else if b == 28 {
+            let v = be16(td, i + 1);
+            let sv = if v >= 32768 { (v as i64) - 65536 } else { v as i64 };
+            stack.push(sv);
+            i += 3;
+        } else if b == 29 {
+            let v = be32(td, i + 1);
+            let sv = if v >= 2147483648 {
+                (v as i64) - 4294967296
+            } else {
+                v as i64
+            };
+            stack.push(sv);
+            i += 5;
+        } else if b == 30 {
+            i += 1;
+            let mut done = false;
+            while i < td.len() && !done {
+                let byte = td[i];
+                i += 1;
+                let hi = byte >> 4;
+                let lo = byte & 15;
+                if hi == 15 || lo == 15 {
+                    done = true;
+                }
+            }
+            stack.push(0);
+        } else if b >= 32 && b <= 246 {
+            stack.push((b as i64) - 139);
+            i += 1;
+        } else if b >= 247 && b <= 250 {
+            let v = ((b as i64 - 247) * 256) + (td[i + 1] as i64) + 108;
+            stack.push(v);
+            i += 2;
+        } else if b >= 251 && b <= 254 {
+            let v = -((b as i64 - 251) * 256) - (td[i + 1] as i64) - 108;
+            stack.push(v);
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    stack
+}
+
+#[unconfined]
+fn build_top_dict(
+    td: &[u8],
+    charset_new: i64,
+    cs_new: i64,
+    priv_size: i64,
+    priv_new: i64,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    let mut start = 0usize;
+    while i < td.len() {
+        let b = td[i];
+        if b <= 21 || b == 12 {
+            let op1 = b;
+            if b == 12 {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            if op1 == 15 {
+                dict_enc_int5(&mut out, charset_new);
+                out.push(15);
+            } else if op1 == 17 {
+                dict_enc_int5(&mut out, cs_new);
+                out.push(17);
+            } else if op1 == 18 {
+                dict_enc_int5(&mut out, priv_size);
+                dict_enc_int5(&mut out, priv_new);
+                out.push(18);
+            } else {
+                let mut k = start;
+                while k < i {
+                    out.push(td[k]);
+                    k += 1;
+                }
+            }
+            start = i;
+        } else if b == 28 {
+            i += 3;
+        } else if b == 29 {
+            i += 5;
+        } else if b == 30 {
+            i += 1;
+            let mut done = false;
+            while i < td.len() && !done {
+                let byte = td[i];
+                i += 1;
+                if (byte >> 4) == 15 || (byte & 15) == 15 {
+                    done = true;
+                }
+            }
+        } else if b >= 247 && b <= 254 {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+#[unconfined]
+fn build_charstrings_subset(data: &[u8], info: &IndexInfo, used: &Vec<bool>) -> Vec<u8> {
+    let count = info.count as usize;
+    let mut body: Vec<u8> = Vec::new();
+    let mut offsets: Vec<u32> = Vec::new();
+    let mut acc: u32 = 1;
+    let mut i = 0usize;
+    while i < count {
+        offsets.push(acc);
+        let mut keep = false;
+        if i == 0 {
+            keep = true;
+        } else if i < used.len() && used[i] {
+            keep = true;
+        }
+        if keep {
+            let (a, b) = index_item_bounds(data, info, i);
+            let mut k = a;
+            while k < b {
+                body.push(data[k]);
+                k += 1;
+            }
+            acc += (b - a) as u32;
+        } else {
+            body.push(14); // endchar
+            acc += 1;
+        }
+        i += 1;
+    }
+    offsets.push(acc);
+    let osz: usize = if acc <= 255 {
+        1
+    } else if acc <= 65535 {
+        2
+    } else if acc <= 16777215 {
+        3
+    } else {
+        4
+    };
+    let mut out = Vec::new();
+    put_be16(&mut out, count as u32);
+    out.push(osz as u8);
+    let mut j = 0usize;
+    while j < offsets.len() {
+        put_be_n(&mut out, offsets[j], osz);
+        j += 1;
+    }
+    out.extend_from_slice(&body);
+    out
+}
+
+#[unconfined]
+fn subset_cff(cff: &[u8], entries: &Vec<MapEntry>) -> Option<Vec<u8>> {
+    if cff.len() < 4 || cff[0] != 1 || cff[1] != 0 {
+        return None;
+    }
+    let hdr_size = cff[2] as usize;
+    let name_info = read_index_info(cff, hdr_size);
+    let name_raw = copy_range(cff, hdr_size, name_info.end);
+    let top_start = name_info.end;
+    let top_info = read_index_info(cff, top_start);
+    if top_info.count != 1 {
+        return None;
+    }
+    let (ta, tb) = index_item_bounds(cff, &top_info, 0);
+    let td = copy_range(cff, ta, tb);
+    let top_end = top_info.end;
+    let str_info = read_index_info(cff, top_end);
+    let string_raw = copy_range(cff, top_end, str_info.end);
+    let gsub_start = str_info.end;
+    let gsub_info = read_index_info(cff, gsub_start);
+    let global_subrs_raw = copy_range(cff, gsub_start, gsub_info.end);
+
+    let charset_args = top_dict_op_args(&td, 15);
+    let encoding_args = top_dict_op_args(&td, 16);
+    let cs_args = top_dict_op_args(&td, 17);
+    let priv_args = top_dict_op_args(&td, 18);
+    if charset_args.is_empty() || cs_args.is_empty() || priv_args.len() < 2 {
+        return None;
+    }
+    if !encoding_args.is_empty() && encoding_args[0] != 0 {
+        return None;
+    }
+    let charset_off = charset_args[0] as usize;
+    let cs_off = cs_args[0] as usize;
+    let priv_size = priv_args[0] as usize;
+    let priv_off = priv_args[1] as usize;
+    if charset_off >= cs_off || cs_off >= cff.len() || priv_off > cff.len() {
+        return None;
+    }
+    let cs_info = read_index_info(cff, cs_off);
+    let nglyphs = cs_info.count as usize;
+    let mut used: Vec<bool> = Vec::new();
+    let mut u = 0usize;
+    while u < nglyphs {
+        used.push(false);
+        u += 1;
+    }
+    if !used.is_empty() {
+        used[0] = true;
+    }
+    let mut ei = 0usize;
+    while ei < entries.len() {
+        let gid = entries[ei].gid as usize;
+        if gid < used.len() {
+            used[gid] = true;
+        }
+        ei += 1;
+    }
+    let charset_raw = copy_range(cff, charset_off, cs_off);
+    let cs_new = build_charstrings_subset(cff, &cs_info, &used);
+    let tail_start = priv_off + priv_size;
+    if tail_start > cff.len() {
+        return None;
+    }
+    let priv_raw = copy_range(cff, priv_off, tail_start);
+    let tail_raw = copy_range(cff, tail_start, cff.len());
+
+    let probe_td = build_top_dict(&td, 0, 0, priv_size as i64, 0);
+    let probe_top_index = build_single_index(&probe_td);
+    let prefix_len =
+        hdr_size + name_raw.len() + probe_top_index.len() + string_raw.len() + global_subrs_raw.len();
+    let charset_new = prefix_len as i64;
+    let cs_new_off = (prefix_len + charset_raw.len()) as i64;
+    let priv_new = (cs_new_off as usize + cs_new.len()) as i64;
+    let final_td = build_top_dict(&td, charset_new, cs_new_off, priv_size as i64, priv_new);
+    let top_index = build_single_index(&final_td);
+    let mut out = Vec::new();
+    let mut h = 0usize;
+    while h < hdr_size {
+        out.push(cff[h]);
+        h += 1;
+    }
+    out.extend_from_slice(&name_raw);
+    out.extend_from_slice(&top_index);
+    out.extend_from_slice(&string_raw);
+    out.extend_from_slice(&global_subrs_raw);
+    out.extend_from_slice(&charset_raw);
+    out.extend_from_slice(&cs_new);
+    out.extend_from_slice(&priv_raw);
+    out.extend_from_slice(&tail_raw);
+    Some(out)
+}
+
+#[unconfined]
+fn checksum(data: &[u8]) -> u32 {
+    let mut sum = 0u64;
+    let mut i = 0usize;
+    while i < data.len() {
+        let mut w = 0u32;
+        let mut k = 0usize;
+        while k < 4 {
+            w = w << 8;
+            if i + k < data.len() {
+                w |= data[i + k] as u32;
+            }
+            k += 1;
+        }
+        sum += w as u64;
+        i += 4;
+    }
+    (sum & 0xFFFFFFFF) as u32
+}
+
+#[unconfined]
+fn subset_otf(otf: &[u8], entries: &Vec<MapEntry>) -> Option<Vec<u8>> {
+    if otf.len() < 12 {
+        return None;
+    }
+    let num_tables = be16(otf, 4) as usize;
+    if 12 + 16 * num_tables > otf.len() {
+        return None;
+    }
+    let mut tags: Vec<u32> = Vec::new();
+    let mut offsets: Vec<u32> = Vec::new();
+    let mut lengths: Vec<u32> = Vec::new();
+    let mut cff_table = 0usize;
+    let mut found_cff = false;
+    let mut i = 0usize;
+    while i < num_tables {
+        let pos = 12 + 16 * i;
+        let tag = be32(otf, pos);
+        let off = be32(otf, pos + 8);
+        let ln = be32(otf, pos + 12);
+        if (off as usize) + (ln as usize) > otf.len() {
+            return None;
+        }
+        if tag == 0x43464620 {
+            cff_table = i;
+            found_cff = true;
+        }
+        tags.push(tag);
+        offsets.push(off);
+        lengths.push(ln);
+        i += 1;
+    }
+    if !found_cff {
+        return None;
+    }
+    let cff_off = offsets[cff_table] as usize;
+    let cff_len = lengths[cff_table] as usize;
+    let cff_new = match subset_cff(&otf[cff_off..cff_off + cff_len], entries) {
+        Some(v) => v,
+        None => return None,
+    };
+    let mut table_datas: Vec<Vec<u8>> = Vec::new();
+    let mut new_lengths: Vec<u32> = Vec::new();
+    let mut checks: Vec<u32> = Vec::new();
+    let mut ti = 0usize;
+    while ti < num_tables {
+        let off = offsets[ti] as usize;
+        let len = lengths[ti] as usize;
+        let mut data = if ti == cff_table {
+            cff_new.clone()
+        } else {
+            copy_range(otf, off, off + len)
+        };
+        if tags[ti] == 0x68656164 {
+            // zero head.checkSumAdjustment before checksumming
+            if data.len() >= 12 {
+                data[8] = 0;
+                data[9] = 0;
+                data[10] = 0;
+                data[11] = 0;
+            }
+        }
+        let cs = checksum(&data);
+        new_lengths.push(data.len() as u32);
+        checks.push(cs);
+        table_datas.push(data);
+        ti += 1;
+    }
+    let mut new_offsets: Vec<u32> = Vec::new();
+    let mut pos = 12 + 16 * num_tables;
+    let mut head_new_off: Option<usize> = None;
+    let mut i2 = 0usize;
+    while i2 < num_tables {
+        if i2 > 0 {
+            let pad = (4 - (pos % 4)) % 4;
+            pos += pad;
+        }
+        new_offsets.push(pos as u32);
+        if tags[i2] == 0x68656164 {
+            head_new_off = Some(pos);
+        }
+        pos += new_lengths[i2] as usize;
+        i2 += 1;
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(&otf[0..12]);
+    let mut di = 0usize;
+    while di < num_tables {
+        put_be32(&mut out, tags[di]);
+        put_be32(&mut out, checks[di]);
+        put_be32(&mut out, new_offsets[di]);
+        put_be32(&mut out, new_lengths[di]);
+        di += 1;
+    }
+    let mut bi = 0usize;
+    while bi < num_tables {
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+        out.extend_from_slice(&table_datas[bi]);
+        bi += 1;
+    }
+    // trailing padding optional; update whole-font checksum adjustment
+    let total = checksum(&out);
+    let adj = 0xB1B0AFBAu64.wrapping_sub(total as u64) as u32;
+    match head_new_off {
+        Some(hoff) => {
+            if hoff + 12 <= out.len() {
+                out[hoff + 8] = ((adj >> 24) & 0xFF) as u8;
+                out[hoff + 9] = ((adj >> 16) & 0xFF) as u8;
+                out[hoff + 10] = ((adj >> 8) & 0xFF) as u8;
+                out[hoff + 11] = (adj & 0xFF) as u8;
+            }
+        }
+        None => {}
+    }
+    Some(out)
+}
+
+#[unconfined]
+fn build_pdf(doc: &Doc, fonts: &Vec<Vec<u8>>) -> Vec<u8> {
+    let pages = doc.pages.len();
+    let mut link_counts: Vec<u32> = Vec::new();
+    let mut mcid_counts: Vec<u32> = Vec::new();
+    let mut total_links: u32 = 0;
+    let mut total_mcids: u32 = 0;
+    let mut pi = 0;
+    while pi < pages {
+        let lc = count_page_links(&doc.pages[pi]);
+        let mc = count_page_mcids(&doc.pages[pi], pi);
+        link_counts.push(lc);
+        mcid_counts.push(mc);
+        total_links += lc;
+        total_mcids += mc;
+        pi += 1;
+    }
+
+    // Fixed object numbers:
+    // 1 Catalog, 2 Pages, 3 StructTreeRoot, 4 Document, 5 ParentTree,
+    // 6..8 Type0 fonts, 9..11 CIDFonts, 12..14 descriptors,
+    // 15..17 OpenType font streams, 18..20 ToUnicode CMaps.
+    let mut page_ids: Vec<u32> = Vec::new();
+    let mut content_ids: Vec<u32> = Vec::new();
+    let mut annot_starts: Vec<u32> = Vec::new();
+    let mut next_id: u32 = 21;
+    let mut i = 0;
+    while i < pages {
+        let pid = next_id;
+        page_ids.push(pid);
+        next_id += 1;
+        let cid = next_id;
+        content_ids.push(cid);
+        next_id += 1;
+        annot_starts.push(next_id);
+        next_id += link_counts[i];
+        i += 1;
+    }
+    let base_struct = next_id;
+    next_id += total_mcids;
+    let total_objects = (next_id - 1) as usize;
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    let mut oi = 0usize;
+    while oi < total_objects {
+        objects.push(Vec::new());
+        oi += 1;
+    }
+
+    // Build ToUnicode maps for the three faces before font objects.
+    let mut maps: Vec<Vec<MapEntry>> = Vec::new();
+    maps.push(Vec::new());
+    maps.push(Vec::new());
+    maps.push(Vec::new());
+    let mut p = 0;
+    while p < pages {
+        let page = &doc.pages[p];
+        let mut hi = 0;
+        while hi < page.header.len() {
+            let g = &page.header[hi];
+            let mut ri = 0;
+            while ri < g.runs.len() {
+                let r = &g.runs[ri];
+                let fi = r.face as usize;
+                if fi < 3 {
+                    add_run_to_map(&mut maps[fi], r);
+                }
+                ri += 1;
+            }
+            hi += 1;
+        }
+        let mut bi = 0;
+        while bi < page.blocks.len() {
+            let g = &page.blocks[bi];
+            let mut ri = 0;
+            while ri < g.runs.len() {
+                let r = &g.runs[ri];
+                let fi = r.face as usize;
+                if fi < 3 {
+                    add_run_to_map(&mut maps[fi], r);
+                }
+                ri += 1;
+            }
+            bi += 1;
+        }
+        p += 1;
+    }
+
+    // Build ParentTree content and Document span list.
+    let mut parent = String::from("/Nums [");
+    let mut span_list = String::from("[");
+    let mut running = base_struct;
+    let mut page_i = 0;
+    while page_i < pages {
+        let count = mcid_counts[page_i];
+        let key = format!("{} [", page_i);
+        parent.push_str(&key);
+        let mut k = 0u32;
+        while k < count {
+            let ref_s = format!("{} 0 R", running);
+            parent.push_str(&ref_s);
+            span_list.push_str(&ref_s);
+            if k + 1 < count {
+                parent.push(' ');
+            }
+            if !(page_i + 1 == pages && k + 1 == count) {
+                span_list.push(' ');
+            }
+            running += 1;
+            k += 1;
+        }
+        parent.push(']');
+        if page_i + 1 < pages {
+            parent.push(' ');
+        }
+        page_i += 1;
+    }
+    parent.push(']');
+    span_list.push(']');
+
+    // Fixed objects.
+    let w_pt = fmt_pt(doc.width);
+    let h_pt = fmt_pt(doc.height);
+    let mut kids = String::from("[");
+    let mut ki = 0;
+    while ki < pages {
+        let s = format!("{} 0 R", page_ids[ki]);
+        kids.push_str(&s);
+        if ki + 1 < pages {
+            kids.push(' ');
+        }
+        ki += 1;
+    }
+    kids.push(']');
+    set_object(
+        &mut objects,
+        1,
+        str_bytes(&format!(
+            "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 3 0 R /MarkInfo << /Marked true >> /Lang (en-US) >>"
+        )),
+    );
+    set_object(
+        &mut objects,
+        2,
+        str_bytes(&format!(
+            "<< /Type /Pages /Kids {} /Count {} >>",
+            kids, pages
+        )),
+    );
+    set_object(
+        &mut objects,
+        3,
+        str_bytes(&format!(
+            "<< /Type /StructTreeRoot /K [4 0 R] /ParentTree 5 0 R /ParentTreeNextKey {} >>",
+            pages
+        )),
+    );
+    set_object(
+        &mut objects,
+        4,
+        str_bytes(&format!(
+            "<< /Type /StructElem /S /Document /P 3 0 R /K {} >>",
+            span_list
+        )),
+    );
+    set_object(
+        &mut objects,
+        5,
+        str_bytes(&format!(
+            "<< {} >>",
+            parent
+        )),
+    );
+
+    let face_names = ["RLRegular", "RLBold", "RLItalic"];
+    let mut f = 0usize;
+    while f < 3 {
+        let type0 = 6 + (f as u32);
+        let cidf = 9 + (f as u32);
+        let desc = 12 + (f as u32);
+        let ff = 15 + (f as u32);
+        let tu = 18 + (f as u32);
+        let name = face_names[f];
+        let s0 = format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{} /Encoding /Identity-H /DescendantFonts [{} 0 R] /ToUnicode {} 0 R >>",
+            name, cidf, tu
+        );
+        set_object(&mut objects, type0, str_bytes(&s0));
+        let widths = build_widths(&maps[f]);
+        let s1 = format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /{} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} 0 R /DW 1000 /W {} >>",
+            name, desc, widths
+        );
+        set_object(&mut objects, cidf, str_bytes(&s1));
+        let s2 = format!(
+            "<< /Type /FontDescriptor /FontName /{} /Flags 32 /FontBBox [-1000 -1000 3000 3000] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile3 {} 0 R >>",
+            name, ff
+        );
+        set_object(&mut objects, desc, str_bytes(&s2));
+        let subset = subset_otf(&fonts[f], &maps[f]);
+        let embedded = match subset {
+            Some(v) => v,
+            None => clone_bytes(&fonts[f]),
+        };
+        let font_bytes = &embedded;
+        let font_comp = zlib_compress(font_bytes);
+        let mut ff_obj = Vec::new();
+        push_str_bytes(
+            &mut ff_obj,
+            &format!(
+                "<< /Length {} /Filter /FlateDecode /Subtype /OpenType >>\nstream\n",
+                font_comp.len()
+            ),
+        );
+        ff_obj.extend_from_slice(&font_comp);
+        push_str_bytes(&mut ff_obj, "\nendstream");
+        set_object(&mut objects, ff, ff_obj);
+        let cmap = build_tounicode(&maps[f]);
+        let cmap_bytes = str_bytes(&cmap);
+        let cmap_comp = zlib_compress(&cmap_bytes);
+        let mut tu_obj = Vec::new();
+        push_str_bytes(
+            &mut tu_obj,
+            &format!(
+                "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+                cmap_comp.len()
+            ),
+        );
+        tu_obj.extend_from_slice(&cmap_comp);
+        push_str_bytes(&mut tu_obj, "\nendstream");
+        set_object(&mut objects, tu, tu_obj);
+        f += 1;
+    }
+
+    // Pages, content streams, and link annotations.
+    let mut all_spans: Vec<SpanInfo> = Vec::new();
+    let mut page_i2 = 0;
+    while page_i2 < pages {
+        let page_id = page_ids[page_i2];
+        let content_id = content_ids[page_i2];
+        let annot_start = annot_starts[page_i2];
+        let mut links: Vec<LinkAnnot> = Vec::new();
+        let content = render_page_content(
+            doc,
+            page_i2,
+            page_id,
+            &mut all_spans,
+            &mut links,
+        );
+        // content object
+        let cbytes = str_bytes(&content);
+        let ccomp = zlib_compress(&cbytes);
+        let mut cobj = Vec::new();
+        push_str_bytes(
+            &mut cobj,
+            &format!(
+                "<< /Length {} /Filter /FlateDecode >>\nstream\n",
+                ccomp.len()
+            ),
+        );
+        cobj.extend_from_slice(&ccomp);
+        push_str_bytes(&mut cobj, "\nendstream");
+        set_object(&mut objects, content_id, cobj);
+        // annotations
+        let mut annots_list = String::from("[");
+        let mut ai = 0usize;
+        while ai < links.len() {
+            let aid = annot_start + (ai as u32);
+            let link = &links[ai];
+            let x1 = fmt_pt(link.l);
+            let y1 = fmt_pt(doc.height - link.b);
+            let x2 = fmt_pt(link.r);
+            let y2 = fmt_pt(doc.height - link.t);
+            let url_hex = hex_bytes(&link.url);
+            let astr = format!(
+                "<< /Type /Annot /Subtype /Link /Rect [{} {} {} {}] /Border [0 0 0] /A << /S /URI /URI <{}> >> >>",
+                x1, y1, x2, y2, url_hex
+            );
+            set_object(&mut objects, aid, str_bytes(&astr));
+            let ref_s = format!("{} 0 R", aid);
+            annots_list.push_str(&ref_s);
+            if ai + 1 < links.len() {
+                annots_list.push(' ');
+            }
+            ai += 1;
+        }
+        annots_list.push(']');
+        let annot_part = if links.is_empty() {
+            String::from("")
+        } else {
+            format!(" /Annots {} ", annots_list)
+        };
+        let sp = if mcid_counts[page_i2] > 0 {
+            format!(" /StructParents {}", page_i2)
+        } else {
+            String::from("")
+        };
+        let page_obj = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /ProcSet [/PDF /Text] /Font << /F0 6 0 R /F1 7 0 R /F2 8 0 R >> >> /Contents {} 0 R{}{} >>",
+            w_pt, h_pt, content_id, annot_part, sp
+        );
+        set_object(&mut objects, page_id, str_bytes(&page_obj));
+        page_i2 += 1;
+    }
+
+    // Span structure elements in MCID order.
+    let mut si = 0usize;
+    while si < all_spans.len() {
+        let info = &all_spans[si];
+        let sid = base_struct + (si as u32);
+        let span_obj = format!(
+            "<< /Type /StructElem /S /Span /P 4 0 R /Pg {} 0 R /K {} >>",
+            info.page_id, info.mcid
+        );
+        set_object(&mut objects, sid, str_bytes(&span_obj));
+        si += 1;
+    }
+
+    // Serialize PDF with a classic xref table.
+    let mut out: Vec<u8> = Vec::new();
+    push_str_bytes(&mut out, "%PDF-1.7\n");
+    let mut offsets: Vec<usize> = Vec::new();
+    let mut id = 1usize;
+    while id <= total_objects {
+        offsets.push(out.len());
+        push_str_bytes(&mut out, &format!("{} 0 obj\n", id));
+        out.extend_from_slice(&objects[id - 1]);
+        push_str_bytes(&mut out, "\nendobj\n");
+        id += 1;
+    }
+    let xref_pos = out.len();
+    push_str_bytes(&mut out, &format!("xref\n0 {}\n", total_objects + 1));
+    push_str_bytes(&mut out, "0000000000 65535 f \n");
+    let mut oi2 = 0usize;
+    while oi2 < offsets.len() {
+        let line = format!("{:010} 00000 n \n", offsets[oi2]);
+        push_str_bytes(&mut out, &line);
+        oi2 += 1;
+    }
+    push_str_bytes(
+        &mut out,
+        &format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            total_objects + 1,
+            xref_pos
+        ),
+    );
+    out
+}
+
+#[unconfined]
+fn main() {
+    let mut args = match std::env::try_args() {
+        Ok(a) => a,
+        Err(_) => {
+            eprintln!("error: non-UTF-8 command-line argument");
+            std::process::exit(1);
+        }
+    };
+    let _prog = args.next();
+    let input = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+            std::process::exit(2);
+        }
+    };
+    let output = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+            std::process::exit(2);
+        }
+    };
+    let font0 = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+            std::process::exit(2);
+        }
+    };
+    let font1 = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+            std::process::exit(2);
+        }
+    };
+    let font2 = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+            std::process::exit(2);
+        }
+    };
+    if args.next().is_some() {
+        eprintln!("usage: resume_pdf_emit <input.rp1> <output.pdf> <regular.otf> <bold.otf> <italic.otf>");
+        std::process::exit(2);
+    }
+    let data = match std::fs::read(&input) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            eprintln!("error: failed to read input file");
+            std::process::exit(1);
+        }
+    };
+    let mut cursor = Cursor { data: &data, pos: 0 };
+    let doc = match cursor.parse_doc() {
+        Ok(d) => d,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            std::process::exit(1);
+        }
+    };
+    let mut fonts: Vec<Vec<u8>> = Vec::new();
+    for path in [&font0, &font1, &font2] {
+        match std::fs::read(path) {
+            Ok(bytes) => fonts.push(bytes),
+            Err(_) => {
+                eprintln!("error: failed to read font file");
+                std::process::exit(1);
+            }
+        }
+    }
+    let pdf = build_pdf(&doc, &fonts);
+    match std::fs::write(&output, &pdf) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("error: failed to write output PDF");
+            std::process::exit(1);
+        }
+    }
+    println!("wrote {} bytes", pdf.len());
+}

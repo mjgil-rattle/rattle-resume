@@ -1,5 +1,7 @@
 //! PDF replay of the accepted glyph positions and document structure.
+mod rattle_input;
 mod stream;
+pub use rattle_input::{encode_rattle_pdf, run_rattle_pdf_emitter};
 pub use stream::audit_geometry;
 
 use anyhow::{ensure, Context, Result};

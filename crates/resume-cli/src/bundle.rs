@@ -21,6 +21,8 @@ pub struct Manifest {
     pub revision: String,
     pub pages: usize,
     pub rattle_checker_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rattle_pdf_emitter_digest: Option<String>,
     #[serde(default)]
     pub pdf_encoding: PdfEncoding,
     pub artifacts: BTreeMap<String, String>,
@@ -80,7 +82,12 @@ const ARTIFACTS: [&str; 13] = [
     "layout.rr1",
 ];
 
-pub fn manifest(dir: &Path, plan: &Plan, checker_digest: &str) -> Result<Manifest> {
+pub fn manifest(
+    dir: &Path,
+    plan: &Plan,
+    checker_digest: &str,
+    pdf_emitter_digest: Option<&str>,
+) -> Result<Manifest> {
     let mut artifacts = BTreeMap::new();
     for name in ARTIFACTS {
         artifacts.insert(name.into(), digest(&std::fs::read(dir.join(name))?));
@@ -90,6 +97,7 @@ pub fn manifest(dir: &Path, plan: &Plan, checker_digest: &str) -> Result<Manifes
         revision: plan.revision.clone(),
         pages: plan.pages,
         rattle_checker_digest: checker_digest.to_owned(),
+        rattle_pdf_emitter_digest: pdf_emitter_digest.map(str::to_owned),
         pdf_encoding: PdfEncoding::Compact,
         artifacts,
         guarantee: "Layout accepted by the supplied Rattle checker relative to pinned font and shaping evidence. Input exchange, shaping, and PDF serialization remain trusted. PDF output is also audited.".into(),

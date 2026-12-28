@@ -46,8 +46,18 @@ fn export(args: &[String]) -> Result<()> {
         p.max_pages = max.parse()?;
     }
     let checker_option = options.remove("--rattle-checker");
+    let pdf_emitter = match options.remove("--rattle-pdf-emitter") {
+        Some(path) => Some(PathBuf::from(path)),
+        None => std::env::var_os("RATTLE_PDF_EMITTER").map(PathBuf::from),
+    };
     ensure!(options.is_empty(), "unknown export options");
     let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
+    let pdf_emitter_digest = match &pdf_emitter {
+        Some(path) => Some(digest(&std::fs::read(path).with_context(|| {
+            format!("read Rattle PDF emitter {}", path.display())
+        })?)),
+        None => None,
+    };
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
@@ -86,16 +96,22 @@ fn export(args: &[String]) -> Result<()> {
             staging.join("Cargo.lock"),
             include_bytes!("../../../Cargo.lock"),
         )?;
-        std::fs::write(
-            staging.join("resume.pdf"),
-            resume_pdf::emit(&accepted, &book)?,
-        )?;
+        let pdf = match &pdf_emitter {
+            Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
+            None => resume_pdf::emit(&accepted, &book)?,
+        };
+        std::fs::write(staging.join("resume.pdf"), pdf)?;
         let audit = audit::audit_pdf(&staging.join("resume.pdf"), &doc, &p, &plan)?;
         std::fs::write(staging.join("pdf-audit.txt"), audit)?;
         bundle::write_json(
             &staging,
             "manifest.json",
-            &bundle::manifest(&staging, &plan, checker.digest())?,
+            &bundle::manifest(
+                &staging,
+                &plan,
+                checker.digest(),
+                pdf_emitter_digest.as_deref(),
+            )?,
         )?;
         ensure!(
             !out.exists(),
@@ -120,6 +136,10 @@ fn verify(args: &[String]) -> Result<()> {
     let dir = Path::new(&args[0]);
     let mut options = flags(&args[1..])?;
     let checker_option = options.remove("--rattle-checker");
+    let pdf_emitter = match options.remove("--rattle-pdf-emitter") {
+        Some(path) => Some(PathBuf::from(path)),
+        None => std::env::var_os("RATTLE_PDF_EMITTER").map(PathBuf::from),
+    };
     ensure!(options.is_empty(), "unknown verify options");
     let manifest = bundle::check_manifest(dir)?;
     let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
@@ -158,9 +178,27 @@ fn verify(args: &[String]) -> Result<()> {
             std::fs::read_to_string(dir.join("proof.log"))? == accepted.report(),
             "Rattle receipt differs from the replayed check"
         );
-        let replay = match manifest.pdf_encoding {
-            bundle::PdfEncoding::Absolute => resume_pdf::emit_legacy(&accepted, &book)?,
-            bundle::PdfEncoding::Compact => resume_pdf::emit(&accepted, &book)?,
+        let replay = match (&manifest.rattle_pdf_emitter_digest, &pdf_emitter) {
+            (Some(expected), Some(path)) => {
+                let bytes = std::fs::read(path).with_context(|| {
+                    format!("read Rattle PDF emitter {}", path.display())
+                })?;
+                ensure!(
+                    digest(&bytes) == *expected,
+                    "Rattle PDF emitter digest differs from bundle"
+                );
+                resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?
+            }
+            (Some(_), None) => {
+                anyhow::bail!("Rattle PDF bundle requires --rattle-pdf-emitter PATH")
+            }
+            (None, Some(_)) => {
+                anyhow::bail!("bundle was not created with a Rattle PDF emitter")
+            }
+            (None, None) => match manifest.pdf_encoding {
+                bundle::PdfEncoding::Absolute => resume_pdf::emit_legacy(&accepted, &book)?,
+                bundle::PdfEncoding::Compact => resume_pdf::emit(&accepted, &book)?,
+            },
         };
         ensure!(
             replay == std::fs::read(dir.join("resume.pdf"))?,
@@ -213,11 +251,18 @@ fn export_pdf(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let pdf_emitter = match options.remove("--rattle-pdf-emitter") {
+        Some(path) => Some(PathBuf::from(path)),
+        None => std::env::var_os("RATTLE_PDF_EMITTER").map(PathBuf::from),
+    };
     ensure!(options.is_empty(), "unknown export-pdf options");
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let accepted = resume_proof::accepted_from_evidence(&doc, &p, &book, &plan, String::new())?;
-    let bytes = resume_pdf::emit(&accepted, &book)?;
+    let bytes = match &pdf_emitter {
+        Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
+        None => resume_pdf::emit(&accepted, &book)?,
+    };
     std::fs::write(&out, &bytes)?;
     println!(
         "Exported PDF ({} bytes, {} page(s)): {}",
@@ -260,10 +305,10 @@ fn main() {
         }
         Some("--help") | Some("help") | None => {
             println!(
-                "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
+                "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--rattle-pdf-emitter PATH] [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume export-rattle --input DOC.json --out FILE.rr1 [--profile PROFILE.json] [--max-pages N]\n\
-                 rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
-                 rattle-resume verify BUNDLE --rattle-checker PATH\n\
+                 rattle-resume export-pdf --input DOC.json --out FILE.pdf [--rattle-pdf-emitter PATH] [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume verify BUNDLE --rattle-checker PATH [--rattle-pdf-emitter PATH]\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume profile\n\n\
                  Export requires Poppler (pdfinfo, pdftotext, pdffonts) and a proved Rattle checker executable.\n\
