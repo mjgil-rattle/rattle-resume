@@ -60,3 +60,8 @@ PY
   typst --version
   python3 scripts/bench_ci.py
 fi
+
+# Native x86-64 one-time Rattle proof run (long-running benchmark branch).
+if [ "${GITHUB_REF_NAME:-}" = "bench-proof" ] || [ "${RATTLE_PROOF_BENCH:-0}" = "1" ]; then
+  sh scripts/bench_proof.sh
+fi
