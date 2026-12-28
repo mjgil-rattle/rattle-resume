@@ -84,6 +84,10 @@ cargo build --release --locked
 ./target/release/rattle-resume export-rattle \
   --input examples/resume.json --out resume.rr1
 
+# Layout + Krilla/lopdf PDF only (no checker, Poppler audit or manifest)
+./target/release/rattle-resume export-pdf \
+  --input examples/resume.json --out resume.pdf
+
 # Run the proved checker directly on that evidence
 ./target/release/rattle-resume check \
   --input resume.rr1 \
@@ -142,16 +146,24 @@ or margins. See `docs/DESIGN.md` for the full discussion.
 
 ## Performance
 
-Measured on the development host (4 vCPU aarch64, December 2026):
+Same-host GitHub Actions native x86-64 benchmark (run `52362615557`, commit
+`1698b9d`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
+2-page CV):
 
-- Proved checker, one-page résumé (192 KB RR1): ~0.14–0.23 s under x86-64
-  emulation (dominated by process startup and emulation); estimated ~5–20 ms
-  and ~2–5 MB RSS natively on x86-64.
-- Proved checker, multi-page CV (878 KB RR1): ~0.19–0.26 s under the same
-  emulation; estimated ~10–30 ms natively.
-- One-time checker proof: 10,337 s (11 steps) with the x86-64 Rattle preview
-  kit under emulation on the aarch64 host; the proof record and checksums are
-  in `docs/proof-verdict/`.
+- Proved checker: **3.9 ms / 6.4 ms** direct, 4.5–5.0 MB peak RSS.
+- Layout + `RR1` only (`export-rattle`): **20.4 ms / 33.7 ms**.
+- Layout + Krilla + lopdf → PDF only (`export-pdf`): **45.6 ms / 80.8 ms**,
+  peak RSS 29.9 / 40.7 MB.
+- Full proof bundle (`export`): **86.3 ms / 125.8 ms**.
+- Typst 0.15.1 compile to PDF (same content, fonts and page counts):
+  **40.7 ms / 48.0 ms**, peak RSS 32.1 / 33.4 MB.
+
+PDF-to-PDF, Rattle is roughly 1.1× slower on the one-page résumé and 1.7×
+slower on the two-page CV on the same runner. The one-time checker proof took
+10,337 s (11 steps) with the x86-64 Rattle preview kit under emulation on a
+4-vCPU aarch64 host; the proof record and checksums are in
+`docs/proof-verdict/`. Full methodology and caveats are in
+[docs/blog2.md](docs/blog2.md) and [docs/TIMINGS.md](docs/TIMINGS.md).
 
 ## Roadmap
 

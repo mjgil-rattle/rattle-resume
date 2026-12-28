@@ -1,3 +1,5 @@
+> **Note:** this is the earlier draft. Its cross-host “faster than Typst” comparison has been superseded by [`blog2.md`](blog2.md), which measures Rattle and Typst on the same CI runner and reports the stage-by-stage results.
+
 # Proving a résumé layout checker three ways: Lean, Rattle and Z3
 
 *Draft for Hacker News / engineering blog. Most numbers come from one noisy

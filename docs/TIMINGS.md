@@ -69,11 +69,36 @@ Run `52346354781` (commit `c424819`, `ubuntu-latest`) and the earlier run
 Build/test: cold release build 1m52s / 1m16s; test harness rebuild 5.55 s /
 3.77 s; 101 tests passed in about 1.6 s / 1.2 s.
 
+## Same-host CI benchmark: Rattle vs Typst
+
+GitHub Actions run `52362615557` (commit `1698b9d`, `ubuntu-latest`, 4 vCPU,
+native x86-64, Rust 1.94.1, Typst 0.15.1), 15 subprocess runs per command.
+Medians in milliseconds; peak RSS from one instrumented run per command.
+
+| Stage | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
+| --- | ---: | ---: | ---: | ---: |
+| Layout + `RR1` only (`export-rattle`) | **20.4** | — | **33.7** | — |
+| Layout + Krilla + lopdf → PDF (`export-pdf`) | **45.6** | **40.7** | **80.8** | **48.0** |
+| Full proof bundle (`export`) | **86.3** | — | **125.8** | — |
+| Peak RSS, PDF stage | 29.9 MB | 32.1 MB | 40.7 MB | 33.4 MB |
+| Output PDF size | 38,092 B | 50,559 B | 48,138 B | 69,043 B |
+
+Both sides render the same page counts (1 and 2). Typst has no layout-only
+mode, so the apples-to-apples row is layout + PDF. Rattle's `export-pdf` omits
+the proved checker, Poppler audit and manifest; the full bundle includes them.
+Typst uses a plain translation of the same content and bundled Linux Libertine
+O fonts, not a pixel-identical layout. The aarch64 host table above is
+cross-host context only and should not be ratioed against these numbers.
+
 ## Reproduce
 
 `scripts/bench.py` runs the native local timings for a built checkout (with
 Poppler and a runnable x86-64 checker). The x86-64 numbers above were produced
 in an x86_64 Modal sandbox with a clean clone at commit `6b1f86c`.
 
-GitHub Actions runs these steps on every push and pull request via
+`scripts/bench_ci.py` runs the same-host Rattle-vs-Typst stage benchmark; CI
+invokes it through `scripts/demo.sh` on every push, downloading Typst 0.15.1
+into the runner's temporary directory.
+
+GitHub Actions runs `scripts/demo.sh` on every push and pull request via
 `.github/workflows/ci.yml` (compiled from `ci/github-actions.yml`).

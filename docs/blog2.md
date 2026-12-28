@@ -1,7 +1,8 @@
-# 10× faster than Typst, with a proof attached
+# Prove once, run in milliseconds: a proof-checked résumé pipeline
 
-*How a résumé layout checker in Rattle went from seconds and a gigabyte per
-export to a few milliseconds — and why the proof is paid for only once.*
+*How the same layout policy written in Rattle, Z3, and Lean 4 compares — and
+what happened when we benchmarked the PDF path against Typst on the same
+runner.*
 
 A résumé looks small until you try to write down its rules: nothing outside the
 margins, body text at least 10 pt, every glyph cluster accounted for, section
@@ -15,17 +16,24 @@ in Rattle, as a per-document Lean 4 certificate, and as an SMT encoding in Z3 �
 plus a generation comparison against the tools people actually use for résumés:
 Typst, LaTeX and headless Chromium.
 
-The headline results, measured on a native x86-64 CI runner:
+## Headline results
 
-- The proved Rattle checker decides a one-page résumé in **2.9 ms** and a
-  two-page CV in **4.2 ms** (median direct execution: 3.9 ms / 6.4 ms, peak
-  RSS 4.5–5.0 MB).
-- `export-rattle` (shaping, layout, `RR1` evidence) takes **24 ms / 41 ms** in
-  CI — **10–16× faster than the Typst compile we measured** (399–439 ms
-  medians on a loaded host; Typst was not run on the CI runner).
-- A **full proof-checked export bundle** — PDF, proved checker run, Poppler
-  audit, SHA-256 manifest, replayable evidence — takes **90 ms / 133 ms** in CI,
-  still **3–5× faster than those Typst numbers**.
+- The proved Rattle checker decides a one-page résumé in **3.9 ms** and a
+  two-page CV in **6.4 ms** (native x86-64 medians, peak RSS 4.5–5.0 MB). In an
+  earlier CI run the `check` CLI step measured **2.9 ms / 4.2 ms**.
+- On the **same native x86-64 GitHub Actions runner**, with the same document
+  content, fonts and page counts (1 page / 2 pages), and 15 runs per command:
+  - Rattle layout + `RR1` only (`export-rattle`): **20.4 ms / 33.7 ms**.
+  - Rattle layout + Krilla + lopdf → PDF only (`export-pdf`): **45.6 ms /
+    80.8 ms** (peak RSS **29.9 MB / 40.7 MB**).
+  - Rattle full proof bundle (PDF + proved checker + Poppler audit + manifest):
+    **86.3 ms / 125.8 ms**.
+  - Typst 0.15.1 compile to PDF (`typst compile`): **40.7 ms / 48.0 ms** (peak
+    RSS **32.1 MB / 33.4 MB**).
+- So **PDF-to-PDF, Rattle is roughly 1.1× slower on the one-page résumé and
+  1.7× slower on the two-page CV**. The full proof bundle is 2.1–2.6× slower
+  than Typst's compile, while also running the proved checker, the Poppler
+  audit and artifact digests.
 - The catch: proving the checker once took **10,337 s on a 4-vCPU aarch64 host
   through x86-64 emulation** (2 h 52 min), included in the repo's proof record.
 
@@ -215,8 +223,8 @@ path.
 | --- | --- | --- | --- |
 | What is proved | contracts on the compiled checker, once | `check_sound` over an SMT model, once | `check → ValidLayout`, per-document certificate by kernel reduction |
 | Cost to prove | **10,337 s** emulated (est. 1–1.5 h native) | **~7–8 s** (13 proofs, loaded host); 0.47–0.58 s CPU | **79–159 s** clean library build (10 jobs); ~0.7 GB peak |
-| Cost per document (1-page) | **3.9 ms checker**; **24.1 ms `export-rattle`**; **89.5 ms** full bundle (CI native x86-64, ~5 MB checker / 33.7 MB bundle) | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** |
-| Cost per document (2-page) | **6.4 ms checker**; **40.8 ms `export-rattle`**; **132.6 ms** full bundle (CI native x86-64, ~5 MB checker / 41.5 MB bundle) | same as 1-page: the proof is input-independent and does not inspect the document | **not measured**; estimate 30–60 s and 2–5 GB |
+| Cost per document (1-page) | **3.9 ms checker**; **20.4 ms layout + `RR1`**; **45.6 ms layout + PDF**; **86.3 ms** full bundle (same-host CI x86-64, 15-run medians) | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** |
+| Cost per document (2-page) | **6.4 ms checker**; **33.7 ms layout + `RR1`**; **80.8 ms layout + PDF**; **125.8 ms** full bundle (same-host CI x86-64, 15-run medians) | same as 1-page: the proof is input-independent and does not inspect the document | **not measured**; estimate 30–60 s and 2–5 GB |
 | What runs in production | proved native binary | nothing; proof is offline | Lean kernel on each export |
 | Evidence you ship | proved executable + SHA-256 + RR1 replay | script + Z3 binary | certificate + theorem |
 | Trusted base | Rattle compiler/checker, proof kit logic, x86-64 model | Z3 solver (no independent certificate) | Lean kernel + axiom audit |
@@ -243,15 +251,55 @@ Published-style figures we collected for those families (not measured by us;
 order of magnitude): Typst about 0.1–0.2 s and tens of MB, LaTeX about 1–5 s,
 headless Chromium about 0.25–1 s warm and around 500 MB with the browser.
 
-### Loaded-host measurements: 1-page vs 2-page
+### Same-host CI benchmark: stage by stage
 
-We ran Typst, Tectonic (an XeTeX-based LaTeX engine), Chromium and our generator
-on the same dummy documents (`examples/resume.json` and `examples/cv.json`,
-converted to plain Typst, LaTeX and HTML layouts) on the 4-vCPU aarch64 host at
-load average 21–37.
+A fair comparison has to be on the same host, with the same document content
+and fonts, and it has to compare the same stage. In CI run
+`52362615557` (commit `1698b9d`, `ubuntu-latest`, 4 vCPU, native x86-64,
+Rust 1.94.1, Typst 0.15.1) we ran each command 15 times and recorded medians.
+Both sides produce the same page counts: 1 page for `resume`, 2 pages for `cv`.
 
-Layout numbers side by side (Rattle `export-rattle`, 7 runs; Typst 0.15.1 musl
-binary, 7 runs):
+| Measurement (same host, 15-run medians) | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
+| --- | ---: | ---: | ---: | ---: |
+| Layout + `RR1` only (`export-rattle`) | **20.4 ms** | — | **33.7 ms** | — |
+| **Layout + Krilla + lopdf → PDF only** (`export-pdf`) | **45.6 ms** | **40.7 ms** | **80.8 ms** | **48.0 ms** |
+| Full proof bundle (PDF + proved checker + Poppler + manifest) | **86.3 ms** | — | **125.8 ms** | — |
+| Peak RSS, PDF stage | **29.9 MB** | **32.1 MB** | **40.7 MB** | **33.4 MB** |
+| PDF size | 38,092 bytes | 50,559 bytes | 48,138 bytes | 69,043 bytes |
+
+Typst has no layout-only mode: `typst compile` typesets and writes the PDF in
+one process. The apples-to-apples row is therefore **layout + PDF**:
+`export-pdf` runs layout, plan validation, Krilla serialization and lopdf stream
+compaction, without the proved checker, Poppler audit or manifest.
+
+What the numbers say:
+
+- **PDF-to-PDF, Rattle and Typst are in the same class on this runner.** Rattle
+  is about 12 % slower on the 1-page résumé (45.6 vs 40.7 ms) and about 1.7×
+  slower on the 2-page CV (80.8 vs 48.0 ms). This is not a 10× win.
+- **Rattle's layout-only stage is faster** (20.4 vs 40.7 ms; 33.7 vs 48.0 ms),
+  but that stage does not generate a PDF, so comparing it with `typst compile`
+  overstates the speedup.
+- **The full proof bundle is slower than Typst compile** (86.3 vs 40.7 ms;
+  125.8 vs 48.0 ms), because it also runs the proved checker, three Poppler
+  processes, SHA-256 digests and bundle packaging. It is a different product:
+  Typst gives you a PDF, while this gives you a PDF plus an accepted layout
+  receipt and byte-replay evidence.
+- **Memory is comparable**: the PDF stage peaks at 29.9–40.7 MB for Rattle and
+  32.1–33.4 MB for Typst. The per-document *checker* itself is much smaller
+  (4.5–5.0 MB).
+
+The Typst template is a plain translation of the same JSON content using the
+same bundled Linux Libertine O font files, with the same page counts; it is not
+a pixel-identical reproduction of Rattle's layout. Treat the timings as a
+same-host PDF-generation benchmark, not a visual-fidelity comparison.
+
+### Earlier cross-host measurements
+
+Before the same-host benchmark we measured on the development host (4-vCPU
+aarch64 at load average 21–37), converting the same dummy documents to plain
+Typst, LaTeX and HTML. Those numbers are kept for context only; do not compare
+them directly with the native CI numbers above.
 
 | Layout step (loaded aarch64) | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
 | --- | ---: | ---: | ---: | ---: |
@@ -267,60 +315,12 @@ to PDF (fresh profile, cold, 3 runs):
 | Tectonic 0.17.0 | 4.5 s min / 7.4 s median | 3.2 s min / 5.4 s median | ~178 MB |
 | Chromium (cold, fresh profile) | 7.3–9.7 s | 9.0–12.6 s | ~210 / ~208 MB (main process) |
 
-Read this table carefully. Every aarch64 number is inflated by a loaded host;
+Read these tables carefully. Every aarch64 number is inflated by a loaded host;
 the spread is wide because load average moved during the runs. Chromium's
 7–13 s is a **cold start**, not a representative warm cost, and the published
 ~0.25–1 s warm figure is the more useful one; its RSS excludes helper
 processes. Tectonic's first run on an empty cache took 54 s and downloaded
-about 38 MB of packages; the table excludes that one-time bundle download. On
-this loaded host, Rattle `export-rattle` (374–425 ms medians) and Typst
-(399–439 ms medians) are in the same rough range.
-
-### Native x86-64 CI numbers: beating Typst
-
-GitHub Actions runs the same dummy examples through `scripts/demo.sh` on a
-native x86-64 `ubuntu-latest` runner (no qemu). Layout numbers side by side
-with the Typst measurements above:
-
-| Layout comparison | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
-| --- | ---: | ---: | ---: | ---: |
-| Layout step (Rattle = CI native `export-rattle`; Typst = loaded-aarch64 median) | **24.1 ms** | 399 ms | **40.8 ms** | 439 ms |
-| Full proof-checked export bundle (Rattle CI native) | **89.5 ms** | — | **132.6 ms** | — |
-
-Deltas between step-log timestamps in the latest CI run (`52346354781`, commit
-`c424819`) were:
-
-| CI step | 1-page résumé | 2-page CV |
-| --- | ---: | ---: |
-| `export-rattle` (shaping, layout, `RR1`) | **24.1 ms** | **40.8 ms** |
-| `check` (proved checker) | **2.9 ms** | **4.2 ms** |
-| full `export` bundle (RR1 + checker + PDF + Poppler audit) | **89.5 ms** | **132.6 ms** |
-| `verify` bundle (re-encode, re-check, replay, audit) | **73.5 ms** | **114.1 ms** |
-
-The earlier CI run (`52345835808`) was faster still: **16.1 / 26.9 ms** for
-`export-rattle`, **73.1 / 99.7 ms** for full bundle export, and **61.2 / 88.0 ms**
-for `verify`.
-
-Against the Typst numbers we measured on the loaded aarch64 host (277 / 198 ms
-minimum, 399 / 439 ms median), the native-CI results are:
-
-- `export-rattle` (layout + `RR1` only): **10–16× faster** than Typst's medians;
-- full proof-checked export bundle: **3–5× faster** than Typst's medians, and it
-  already includes the proved checker, PDF emission, Poppler audit and the
-  replayable evidence bundle;
-- `check` and `verify` are also faster than Typst's compile.
-
-The comparison is not same-host: Typst ran on the loaded 4-vCPU aarch64 box,
-while these Rattle numbers come from a native x86-64 GitHub Actions runner. We
-did not measure Typst on the CI runner, so this is a measured win in the runs we
-have, not a hardware-controlled benchmark.
-
-What we can say is the shape of the comparison:
-
-- Typst, LaTeX and Chromium give you a PDF, quickly, and no statement about it.
-- `rattle-resume` gives you a PDF plus a bundle whose layout evidence a proved
-  executable accepted, and `verify` replays it byte for byte.
-- The proof is real, but it is about layout policy only.
+about 38 MB of packages; the table excludes that one-time bundle download.
 
 ## What the proof does not say
 
@@ -333,7 +333,7 @@ headline.
 - The Rattle compiler's own checker is not itself verified, and the result rests
   on the proof kit's logic and standard library proofs.
 - The trust boundary still includes the Rust generator, font parsing, HarfRust
-  shaping, Krilla PDF serialization, Poppler and the operating system.
+  shaping, Krilla and lopdf PDF serialization, Poppler and the operating system.
 - The PDF is audited for searchable text, reading order, embedded fonts with
   Unicode maps, links, page count and cluster origins. It is **not** a formal
   proof of PDF byte semantics, visual fidelity or shaping.
@@ -356,31 +356,42 @@ headline.
    were mostly qemu startup. The 4.6× larger input costing almost the same, and
    native x86-64 taking 3.9–6.4 ms versus 138–260 ms under emulation, are the
    tell.
-5. **"Verified" has a perimeter.** The useful question is not "is it proved?"
+5. **Compare the same stage on the same host.** Our first generation table
+   compared Rattle's layout-only stage on native CI against Typst's full compile
+   on a loaded aarch64 host and looked like a 10–16× win. On the same runner,
+   PDF-to-PDF Rattle is 1.1–1.7× slower, and the layout-only stage is not a
+   substitute for a PDF compile.
+6. **"Verified" has a perimeter.** The useful question is not "is it proved?"
    but "what exactly is the theorem about, and what executes in production?"
 
 ## Measurement caveats
 
-- The main aarch64 host is 4 vCPU Linux with 24 GB RAM, running unrelated
+- **Same-host CI benchmark**: GitHub Actions run `52362615557` (commit
+  `1698b9d`), `ubuntu-latest` (4 vCPU, native x86-64), Rust 1.94.1, Typst
+  0.15.1, 15 subprocess invocations per command; numbers are medians including
+  process startup. Peak RSS is from one instrumented invocation per command.
+  Typst uses a plain translation of the same document content and bundled font
+  files with matching page counts, not a pixel-identical layout. Rattle's
+  `export-pdf` stage includes layout, plan validation, Krilla serialization and
+  lopdf compaction, but excludes the proved checker, Poppler audit and manifest;
+  the full bundle includes those extras.
+- The earlier aarch64 host is 4 vCPU Linux with 24 GB RAM, running unrelated
   automation at load average 21–66 during measurements; those wall-clock
-  numbers are upper bounds.
-- Native x86-64 numbers come from two sources: GitHub Actions `ubuntu-latest`
-  runs `52346354781` (commit `c424819`) and `52345835808` (commit `06dd7ab`),
-  and an x86-64 Modal sandbox at commit `6b1f86c` recorded in
-  [`TIMINGS.md`](TIMINGS.md). CI demo timings are deltas between step-log
-  timestamps (millisecond precision) around `scripts/demo.sh`, so they include
-  shell and process startup rather than being loop medians. Typst was not
-  measured on the CI runner.
+  numbers are upper bounds and are not comparable with the native CI benchmark.
+- Native x86-64 build/test and direct checker numbers come from an x86-64 Modal
+  sandbox at commit `6b1f86c` recorded in [`TIMINGS.md`](TIMINGS.md). Earlier CI
+  runs `52346354781` (commit `c424819`) and `52345835808` (commit `06dd7ab`)
+  supplied the `check` and `verify` step-log deltas; those deltas include shell
+  and process startup.
 - Lean per-document numbers are from `docs/tdd.md` in the private generator
-  repository, measured on the same aarch64 host on a private fixture. The Lean
+  repository, measured on the aarch64 host on a private fixture. The Lean
   library-build time (79–159 s) was re-measured there from a clean `lake build`
   on the same host at load average 23–38. Rattle per-document private-fixture
   numbers come from the same private fixtures; neither can be re-run from this
   repository, which ships dummy data.
 - Rattle's checker is an x86-64 executable. Emulated numbers used qemu/docker
   on the aarch64 host; native x86-64 numbers (3.9–6.4 ms checker median,
-  4.5–5.0 MB RSS, 0.09–0.13 s full CI bundle) were measured natively without
-  qemu.
+  4.5–5.0 MB RSS) were measured natively without qemu.
 - The Z3 figures are three runs each of one script, including interpreter and
   `libz3` import time.
 - The Rattle export, Typst, Tectonic and Chromium figures use the dummy examples
@@ -403,6 +414,10 @@ cargo build --release --locked
 ./target/release/rattle-resume check \
   --input resume.rr1 --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
 
+# layout + PDF only (no checker, Poppler audit or manifest)
+./target/release/rattle-resume export-pdf \
+  --input examples/resume.json --out resume.pdf
+
 # full bundle, then independent replay
 ./target/release/rattle-resume export \
   --input examples/cv.json --out bundle-cv \
@@ -410,6 +425,10 @@ cargo build --release --locked
 ./target/release/rattle-resume verify bundle-cv \
   --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
 ```
+
+GitHub Actions downloads Typst 0.15.1 and runs `scripts/bench_ci.py` on every
+push via `scripts/demo.sh`; the step log contains the full JSON result between
+`RATTLE_BENCH_JSON_BEGIN` and `RATTLE_BENCH_JSON_END`.
 
 The prebuilt checker is `prebuilt/resume_rattle_check-linux-x86_64`, SHA-256
 `a0a71e2200c9d7a5ab902d5bfcc5c052114e6ca9692dbba11a2ae88e63b511c9`. The proof
