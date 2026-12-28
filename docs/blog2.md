@@ -209,21 +209,22 @@ and the encoding is a hand-translation of the Lean model argued by a test suite.
 It is a separate trust base and neither replaces nor strengthens either export
 path.
 
-## Rattle vs Lean vs Z3
+## Rattle vs Z3 vs Lean 4
 
-| | Rattle | Lean 4 | Z3 |
+| | Rattle | Z3 | Lean 4 |
 | --- | --- | --- | --- |
-| What is proved | contracts on the compiled checker, once | `check → ValidLayout`, per-document certificate by kernel reduction | `check_sound` over an SMT model, once |
-| Cost to prove | **10,337 s** emulated (est. 1–1.5 h native) | **79–159 s** clean library build (10 jobs); ~0.7 GB peak | **~7–8 s** (13 proofs, loaded host); 0.47–0.58 s CPU |
-| Cost per document | **3.9–6.4 ms checker** native x86-64 (~5 MB); full bundle export **0.09–0.13 s** CI / 0.33–0.44 s Modal; 138–260 ms emulated (~33 MB) | **6.7–7.0 s, 11 s CPU, ~1.05 GB** (1 page) | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document |
-| What runs in production | proved native binary | Lean kernel on each export | nothing; proof is offline |
-| Evidence you ship | proved executable + SHA-256 + RR1 replay | certificate + theorem | script + Z3 binary |
-| Trusted base | Rattle compiler/checker, proof kit logic, x86-64 model | Lean kernel + axiom audit | Z3 solver (no independent certificate) |
+| What is proved | contracts on the compiled checker, once | `check_sound` over an SMT model, once | `check → ValidLayout`, per-document certificate by kernel reduction |
+| Cost to prove | **10,337 s** emulated (est. 1–1.5 h native) | **~7–8 s** (13 proofs, loaded host); 0.47–0.58 s CPU | **79–159 s** clean library build (10 jobs); ~0.7 GB peak |
+| Cost per document (1-page) | **3.9 ms checker**; **24.1 ms `export-rattle`**; **89.5 ms** full bundle (CI native x86-64, ~5 MB checker / 33.7 MB bundle) | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** |
+| Cost per document (2-page) | **6.4 ms checker**; **40.8 ms `export-rattle`**; **132.6 ms** full bundle (CI native x86-64, ~5 MB checker / 41.5 MB bundle) | same as 1-page: the proof is input-independent and does not inspect the document | **not measured**; estimate 30–60 s and 2–5 GB |
+| What runs in production | proved native binary | nothing; proof is offline | Lean kernel on each export |
+| Evidence you ship | proved executable + SHA-256 + RR1 replay | script + Z3 binary | certificate + theorem |
+| Trusted base | Rattle compiler/checker, proof kit logic, x86-64 model | Z3 solver (no independent certificate) | Lean kernel + axiom audit |
 
 The honest summary: **Rattle is the only column where the thing we proved is
-the thing we run.** The Lean theorem is about a model; the certificate is about
-a document. Z3 is about a model. In Rattle the contracts are about the
-executable that decides every future export.
+the thing we run.** The Z3 result is about a model; the Lean theorem is about a
+model and the certificate is about a document. In Rattle the contracts are
+about the executable that decides every future export.
 
 ## Generation side: Rattle vs Typst, LaTeX and Chromium
 
@@ -242,23 +243,29 @@ Published-style figures we collected for those families (not measured by us;
 order of magnitude): Typst about 0.1–0.2 s and tens of MB, LaTeX about 1–5 s,
 headless Chromium about 0.25–1 s warm and around 500 MB with the browser.
 
-### Loaded-host measurements
+### Loaded-host measurements: 1-page vs 2-page
 
 We ran Typst, Tectonic (an XeTeX-based LaTeX engine), Chromium and our generator
 on the same dummy documents (`examples/resume.json` and `examples/cv.json`,
 converted to plain Typst, LaTeX and HTML layouts) on the 4-vCPU aarch64 host at
-load average 21–37:
+load average 21–37.
 
-| Step | Input | Result |
-| --- | --- | ---: |
-| `rattle-resume export-rattle` (shaping, layout, `RR1`), 7 runs | 1-page résumé, 125 KB `RR1` | **175 ms min, 425 ms median**, ~11 MB peak RSS |
-| `rattle-resume export-rattle`, 7 runs | 2-page CV, 290 KB `RR1` | **62 ms min, 374 ms median**, ~11 MB peak RSS |
-| Typst 0.15.1 (musl binary), 7 runs | 1-page résumé `.typ` | **277 ms min, 399 ms median**, ~21 MB peak RSS |
-| Typst 0.15.1 (musl binary), 7 runs | 2-page CV `.typ` | **198 ms min, 439 ms median**, ~23 MB peak RSS |
-| Tectonic 0.17.0 (XeTeX LaTeX), warm bundle cache, 5 runs | 1-page résumé `.tex` | **4.5 s min, 7.4 s median**, ~178 MB peak RSS |
-| Tectonic 0.17.0, warm bundle cache, 5 runs | 2-page CV `.tex` | **3.2 s min, 5.4 s median**, ~178 MB peak RSS |
-| headless Chromium to PDF, fresh profile, cold, 3 runs | 1-page résumé HTML | **7.3–9.7 s**, ~210 MB main-process RSS |
-| headless Chromium to PDF, fresh profile, cold, 3 runs | 2-page CV HTML | **9.0–12.6 s**, ~208 MB main-process RSS |
+Layout numbers side by side (Rattle `export-rattle`, 7 runs; Typst 0.15.1 musl
+binary, 7 runs):
+
+| Layout step (loaded aarch64) | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
+| --- | ---: | ---: | ---: | ---: |
+| Minimum | 175 ms | 277 ms | 62 ms | 198 ms |
+| Median | 425 ms | 399 ms | 374 ms | 439 ms |
+| Peak RSS | ~11 MB | ~21 MB | ~11 MB | ~23 MB |
+
+Tectonic 0.17.0 (XeTeX LaTeX, warm bundle cache, 5 runs) and headless Chromium
+to PDF (fresh profile, cold, 3 runs):
+
+| Engine | 1-page | 2-page | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Tectonic 0.17.0 | 4.5 s min / 7.4 s median | 3.2 s min / 5.4 s median | ~178 MB |
+| Chromium (cold, fresh profile) | 7.3–9.7 s | 9.0–12.6 s | ~210 / ~208 MB (main process) |
 
 Read this table carefully. Every aarch64 number is inflated by a loaded host;
 the spread is wide because load average moved during the runs. Chromium's
@@ -272,8 +279,16 @@ this loaded host, Rattle `export-rattle` (374–425 ms medians) and Typst
 ### Native x86-64 CI numbers: beating Typst
 
 GitHub Actions runs the same dummy examples through `scripts/demo.sh` on a
-native x86-64 `ubuntu-latest` runner (no qemu). Deltas between step-log
-timestamps in the latest CI run (`52346354781`, commit `c424819`) were:
+native x86-64 `ubuntu-latest` runner (no qemu). Layout numbers side by side
+with the Typst measurements above:
+
+| Layout comparison | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
+| --- | ---: | ---: | ---: | ---: |
+| Layout step (Rattle = CI native `export-rattle`; Typst = loaded-aarch64 median) | **24.1 ms** | 399 ms | **40.8 ms** | 439 ms |
+| Full proof-checked export bundle (Rattle CI native) | **89.5 ms** | — | **132.6 ms** | — |
+
+Deltas between step-log timestamps in the latest CI run (`52346354781`, commit
+`c424819`) were:
 
 | CI step | 1-page résumé | 2-page CV |
 | --- | ---: | ---: |

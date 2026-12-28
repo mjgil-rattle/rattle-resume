@@ -8,7 +8,7 @@
 A proof-checked résumé layout checker and a deterministic PDF résumé generator.
 
 - Project site: <https://mjgil-rattle.github.io/rattle-resume/>
-- Engineering write-up: [docs/BLOG.md](docs/BLOG.md) — proving the layout checker with Lean, Rattle, and Z3
+- Engineering write-up: [docs/blog2.md](docs/blog2.md) — proving the layout checker with Rattle, Z3, and Lean
 - Releases: <https://github.com/mjgil-rattle/rattle-resume/releases>
 
 `rattle-resume` has two halves:
