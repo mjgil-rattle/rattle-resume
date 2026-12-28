@@ -60,3 +60,8 @@ PY
   typst --version
   python3 scripts/bench_ci.py
 fi
+
+# Full GitHub Actions benchmark covering all numbers in docs/BLOG.md.
+if [ "${GITHUB_REF_NAME:-}" = "bench-full" ] || [ "${RATTLE_FULL_BENCH:-0}" = "1" ]; then
+  sh scripts/run_bench_full.sh
+fi

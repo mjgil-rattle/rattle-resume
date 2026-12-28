@@ -7,3 +7,5 @@ bundle-*/
 local-data/
 __pycache__/
 *.pyc
+.bench-tools/
+.venv-z3/
