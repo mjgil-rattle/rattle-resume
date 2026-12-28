@@ -85,47 +85,42 @@ and **33–39× smaller** than the initial full-font Rattle output.
 ## Timing (native x86-64, GitHub Actions)
 
 Measured by `scripts/bench_rattle_pdf.py` on a native x86-64 Ubuntu GitHub
-Actions runner (no qemu), 10 runs per example after a warm-up:
+Actions runner (no qemu), 10 runs per example after a warm-up on the merged
+fast-layout branch (`6d253a1`, run `52406820045`):
 
 | Example | CPU time (median) | Wall time (min / median / max) | Peak RSS | PDF size |
 | --- | ---: | ---: | ---: | ---: |
-| résumé (1 page) | **8.05 ms** | 37.6 / 120.9 / 332.1 ms | 24.9 MB | **37,627 B** |
-| CV (2 pages) | **12.80 ms** | 13.6 / 15.9 / 91.5 ms | 27.5 MB | **47,946 B** |
+| résumé (1 page) | **8.88 ms** | 9.0 / 9.0 / 9.3 ms | 24.9 MB | **37,627 B** |
+| CV (2 pages) | **14.60 ms** | 14.7 / 14.8 / 16.6 ms | 27.5 MB | **47,946 B** |
 
-Across two CI runs the emitter CPU time was 6.56–8.05 ms (résumé) and
-10.54–12.80 ms (CV); the wall spread is runner scheduling/throttling noise, not
-work in the emitter. The emitter includes CFF subsetting, subr renumbering,
-dynamic-Huffman compression, object-stream packing and xref-stream generation.
-
-For comparison, the full Krilla Rust PNG-free PDF path was 23–41 ms wall in the
-same CI job's earlier layout/PDF stage benchmark (the Rattle emitter can be run
-inside the CLI with `--rattle-pdf-emitter`, which adds the Rust shaping/layout
-stage and Poppler audit around it).
-
+The emitter includes CFF subsetting, subr renumbering, dynamic-Huffman
+compression, object-stream packing and xref-stream generation. The full CLI
+stages that call it are listed below.
 
 ## Full same-host CI run vs Typst
 
-Latest full GitHub Actions run (`52403551713`, commit `00ad219`, native x86-64
-Ubuntu runner, 15 measured runs after warm-up, Typst 0.15.1):
+Merged branch (`6d253a1`) GitHub Actions automation run `52406820045` on a native
+x86-64 Ubuntu runner (15 measured runs after warm-up, Typst 0.15.1). All Rattle
+PDF stages in this run use the Rattle emitter via `RATTLE_PDF_EMITTER`:
 
 | Example / metric | Rattle | Typst | Result |
 | --- | ---: | ---: | --- |
-| Résumé: layout + PDF (median wall) | 32.26 ms | 39.89 ms | Rattle 1.24× faster |
-| Résumé: full proof bundle (median wall) | 67.93 ms | — | — |
-| Résumé: Rattle PDF emitter (median CPU) | 8.05 ms | — | — |
+| Résumé: layout + RR1 (median wall) | 11.51 ms | — | — |
+| Résumé: layout + PDF (median wall) | **21.77 ms** | 47.61 ms | Rattle 2.19× faster |
+| Résumé: full proof bundle (median wall) | **39.31 ms** | 47.61 ms | Rattle 1.21× faster |
 | Résumé: PDF size | **37,627 B** | 50,559 B | Rattle 25.6% smaller |
-| Résumé: peak RSS (layout+PDF vs Typst) | 11.1 MB | 32.1 MB | Rattle 2.9× lower |
-| CV: layout + PDF (median wall) | 45.11 ms | 47.04 ms | Rattle 4.1% faster |
-| CV: full proof bundle (median wall) | 93.34 ms | — | — |
-| CV: Rattle PDF emitter (median CPU) | 12.80 ms | — | — |
+| Résumé: peak RSS (layout+PDF vs Typst) | 10.9 MB | 32.1 MB | Rattle 2.9× lower |
+| CV: layout + RR1 (median wall) | 16.43 ms | — | — |
+| CV: layout + PDF (median wall) | **32.37 ms** | 57.41 ms | Rattle 1.77× faster |
+| CV: full proof bundle (median wall) | **56.66 ms** | 57.41 ms | Rattle 1.01× faster |
 | CV: PDF size | **47,946 B** | 69,043 B | Rattle 30.6% smaller |
-| CV: peak RSS (layout+PDF vs Typst) | 13.1 MB | 33.4 MB | Rattle 2.6× lower |
+| CV: peak RSS (layout+PDF vs Typst) | 12.7 MB | 33.5 MB | Rattle 2.7× lower |
 
-The "layout + PDF" Rattle row uses the Rust/Krilla emitter; the direct Rattle
-PDF emitter CPU row is separate. Typst compiles the same dummy content with the
-same pinned Linux Libertine O fonts. The full Rattle proof bundle includes
-layout, RR1 proof evidence, checker receipt, PDF emission, Poppler audit and
-manifest hashing, so it is not directly comparable to bare `typst compile`.
+`bench_rattle_pdf.py` measured the same run's CLI paths directly: with the Rattle
+emitter, `export-pdf` was **20.98 / 32.36 ms** and the full proof bundle was
+**38.66 / 56.26 ms** (résumé / CV medians). The full bundle includes layout,
+RR1 proof evidence, checker receipt, PDF emission, Poppler audit and manifest
+hashing.
 
 ## Known limitations (prototype)
 
