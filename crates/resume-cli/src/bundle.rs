@@ -12,6 +12,7 @@ pub enum PdfEncoding {
     #[default]
     Absolute,
     Compact,
+    Fast,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -27,9 +28,10 @@ pub struct Manifest {
     pub guarantee: String,
 }
 
-pub fn write_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<()> {
-    std::fs::write(dir.join(name), canonical(value)?)?;
-    Ok(())
+pub fn write_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<String> {
+    let bytes = canonical(value)?;
+    std::fs::write(dir.join(name), &bytes)?;
+    Ok(digest(&bytes))
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
@@ -80,17 +82,22 @@ const ARTIFACTS: [&str; 13] = [
     "layout.rr1",
 ];
 
-pub fn manifest(dir: &Path, plan: &Plan, checker_digest: &str) -> Result<Manifest> {
-    let mut artifacts = BTreeMap::new();
-    for name in ARTIFACTS {
-        artifacts.insert(name.into(), digest(&std::fs::read(dir.join(name))?));
-    }
+pub fn manifest_from_digests(
+    artifacts: BTreeMap<String, String>,
+    plan: &Plan,
+    checker_digest: &str,
+) -> Result<Manifest> {
+    ensure!(
+        artifacts.len() == ARTIFACTS.len()
+            && ARTIFACTS.iter().all(|name| artifacts.contains_key(*name)),
+        "incomplete artifact digest table"
+    );
     Ok(Manifest {
         schema: SCHEMA,
         revision: plan.revision.clone(),
         pages: plan.pages,
         rattle_checker_digest: checker_digest.to_owned(),
-        pdf_encoding: PdfEncoding::Compact,
+        pdf_encoding: PdfEncoding::Fast,
         artifacts,
         guarantee: "Layout accepted by the supplied Rattle checker relative to pinned font and shaping evidence. Input exchange, shaping, and PDF serialization remain trusted. PDF output is also audited.".into(),
     })

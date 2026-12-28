@@ -2,7 +2,7 @@
 """Same-host benchmark for Rattle vs Typst, separating the three cost stages.
 
      1. layout + RR1 evidence          (rattle-resume export-rattle)
-     2. layout + Krilla + lopdf -> PDF  (rattle-resume export-pdf)
+     2. layout + Krilla -> PDF         (rattle-resume export-pdf)
      3. full proof bundle               (rattle-resume export)
 
 Typst is measured on the same host with the same document content and the same

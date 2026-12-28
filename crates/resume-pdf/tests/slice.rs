@@ -168,7 +168,7 @@ fn position_audit_rejects_a_shift_inside_a_compacted_text_run() {
     let profile = Profile::default();
     let plan = layout(&doc, &profile, &book).unwrap();
     let accepted = accepted(&doc, &profile, &book, &plan);
-    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    let bytes = resume_pdf::emit_compact(&accepted, &book).unwrap();
     resume_pdf::audit_geometry(&bytes, &plan).unwrap();
 
     let mut pdf = Pdf::load_mem(&bytes).unwrap();

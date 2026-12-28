@@ -71,6 +71,10 @@ Build/test: cold release build 1m52s / 1m16s; test harness rebuild 5.55 s /
 
 ## Same-host CI benchmark: Rattle vs Typst
 
+> The `export-pdf` numbers below were measured before the fast Krilla-only
+> encoder (batched glyph runs with Krilla's built-in content compression and no
+> lopdf compaction pass). Re-run `scripts/bench_ci.py` on CI to refresh them.
+
 GitHub Actions run `52362615557` (commit `1698b9d`, `ubuntu-latest`, 4 vCPU,
 native x86-64, Rust 1.94.1, Typst 0.15.1), 15 subprocess runs per command.
 Medians in milliseconds; peak RSS from one instrumented run per command.

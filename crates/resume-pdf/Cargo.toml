@@ -8,6 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 krilla.workspace = true
 lopdf.workspace = true
+flate2.workspace = true
 resume-model = { path = "../resume-model" }
 resume-fonts = { path = "../resume-fonts" }
 resume-proof = { path = "../resume-proof" }

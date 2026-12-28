@@ -188,6 +188,21 @@ fn compact_glyphs(mut remaining: &[Operation], fonts: &PageFonts) -> Result<Vec<
     Ok(result)
 }
 
+fn compress_stream(stream: &mut lopdf::Stream, level: u32) -> Result<()> {
+    use flate2::{write::ZlibEncoder, Compression};
+    use std::io::Write;
+    if stream.dict.get(b"Filter").is_err() {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(level));
+        encoder.write_all(&stream.content)?;
+        let compressed = encoder.finish()?;
+        if compressed.len() + 19 < stream.content.len() {
+            stream.dict.set("Filter", "FlateDecode");
+            stream.set_content(compressed);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn compact(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut pdf = Document::load_mem(bytes)?;
     for page in pdf.get_pages().into_values() {
@@ -203,14 +218,14 @@ pub(crate) fn compact(bytes: &[u8]) -> Result<Vec<u8>> {
                 stream.dict.get(b"Type").and_then(Object::as_name),
                 Ok(b"Metadata")
             ) {
-                stream.compress()?;
+                compress_stream(stream, 6)?;
             }
         }
     }
     let options = SaveOptions::builder()
         .use_object_streams(true)
         .use_xref_streams(true)
-        .compression_level(9)
+        .compression_level(6)
         .build();
     let mut output = Vec::new();
     pdf.save_with_options(&mut output, options)?;
@@ -286,9 +301,79 @@ fn page_runs(plan: &Plan, page: usize) -> impl Iterator<Item = &Run> {
     header.chain(body)
 }
 
+fn audit_structure(pdf: &Document, plan: &Plan) -> Result<()> {
+    let pages = pdf.get_pages();
+    ensure!(
+        pages.len() == plan.pages,
+        "PDF page count differs from checked plan"
+    );
+    let catalog = pdf.catalog()?;
+    ensure!(
+        catalog.get(b"StructTreeRoot").is_ok(),
+        "missing PDF structure tags"
+    );
+    if let Ok(mark_info) = catalog.get_deref(b"MarkInfo", pdf) {
+        let marked = mark_info
+            .as_dict()?
+            .get(b"Marked")
+            .ok()
+            .and_then(|object| object.as_bool().ok())
+            .unwrap_or(false);
+        ensure!(marked, "missing PDF structure tags");
+    }
+    for page in pages.values() {
+        let page_dict = pdf.get_dictionary(*page)?;
+        let Ok(resources) = page_dict.get_deref(b"Resources", pdf) else {
+            continue;
+        };
+        let resources = resources.as_dict()?;
+        let Ok(fonts) = resources.get_deref(b"Font", pdf) else {
+            continue;
+        };
+        for (_name, font) in fonts.as_dict()? {
+            let font_dict = pdf.dereference(font)?.1.as_dict()?;
+            ensure!(
+                font_dict.get(b"ToUnicode").is_ok(),
+                "PDF font lacks Unicode mapping"
+            );
+            let descriptor = if let Ok(descriptor) = font_dict.get_deref(b"FontDescriptor", pdf) {
+                descriptor.as_dict()?
+            } else if let Ok(descendants) = font_dict.get_deref(b"DescendantFonts", pdf) {
+                let [descendant] = descendants.as_array()?.as_slice() else {
+                    bail!("expected one PDF descendant font");
+                };
+                pdf.dereference(descendant)?
+                    .1
+                    .as_dict()?
+                    .get_deref(b"FontDescriptor", pdf)?
+                    .as_dict()?
+            } else {
+                bail!("PDF font lacks a descriptor")
+            };
+            let embedded = [b"FontFile".as_slice(), b"FontFile2", b"FontFile3"]
+                .iter()
+                .any(|key| descriptor.get(*key).is_ok());
+            ensure!(embedded, "PDF font is not embedded");
+        }
+    }
+    Ok(())
+}
+
+/// Check structure tags, embedded/Unicode fonts, cluster origins, and links in
+/// a single PDF parse.
+pub fn audit_pdf_bytes(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
+    let pdf = Document::load_mem(bytes)?;
+    audit_structure(&pdf, plan)?;
+    audit_geometry_doc(&pdf, plan)
+}
+
 /// Check serialized cluster origins and link destinations against the accepted plan.
 pub fn audit_geometry(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
     let pdf = Document::load_mem(bytes)?;
+    audit_geometry_doc(&pdf, plan)
+}
+
+pub fn audit_geometry_doc(pdf: &Document, plan: &Plan) -> Result<(usize, usize)> {
     let pages = pdf.get_pages();
     ensure!(
         pages.len() == plan.pages,
@@ -297,8 +382,8 @@ pub fn audit_geometry(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
     let mut cluster_count = 0;
     let mut link_count = 0;
     for (index, page) in pages.into_values().enumerate() {
-        let (_, content) = page_content(&pdf, page)?;
-        let origins = glyph_origins(&content.operations, &page_fonts(&pdf, page)?)?;
+        let (_, content) = page_content(pdf, page)?;
+        let origins = glyph_origins(&content.operations, &page_fonts(pdf, page)?)?;
         let mut actual = origins.into_iter();
         for run in page_runs(plan, index) {
             let mut previous = None;
@@ -328,7 +413,7 @@ pub fn audit_geometry(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
         let mut actual = Vec::new();
         for annotation in annotations {
             if annotation.get(b"Subtype")?.as_name()? == b"Link" {
-                let action = annotation.get_deref(b"A", &pdf)?.as_dict()?;
+                let action = annotation.get_deref(b"A", pdf)?.as_dict()?;
                 ensure!(
                     action.get(b"S")?.as_name()? == b"URI",
                     "unsupported PDF link action"
