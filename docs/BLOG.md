@@ -1,7 +1,8 @@
 # Proving a résumé layout checker three ways: Lean, Rattle and Z3
 
-*Draft for Hacker News / engineering blog. All numbers come from one noisy
-4-vCPU aarch64 box; see "Measurement caveats" before quoting anything.*
+*Draft for Hacker News / engineering blog. Most numbers come from one noisy
+4-vCPU aarch64 box; native x86-64 GitHub Actions CI and Modal measurements are
+labelled separately. See "Measurement caveats" before quoting anything.*
 
 A résumé is a small document with surprisingly strict rules: nothing outside
 the margins, no text smaller than 10 pt, every glyph cluster accounted for,
@@ -136,9 +137,15 @@ The checker is a linear pass over a flat integer file, and the numbers show it:
 | 7-page CV (private fixture) | 878 KB | 187–260 ms | ~33 MB |
 
 The 4.6× larger input costs almost nothing extra: process start and emulation
-dominate, and the host was at load average ~24 when this was recorded. Natively
-we estimate **5–20 ms and 2–5 MB RSS** for the résumé and **10–30 ms** for the
-CV. Those are estimates, not measurements.
+dominate, and the host was at load average ~24 when this was recorded.
+
+Native x86-64 is much faster, and it is now measured rather than estimated.
+Running the prebuilt checker directly in a 20-run loop on x86-64 took
+**2.2–5.9 ms (median 3.9 ms)** for the 1-page résumé RR1 and **4.6–12.2 ms
+(median 6.4 ms)** for the 2-page CV RR1, with **4.5–5.0 MB** peak RSS by
+`/usr/bin/time -v`. On GitHub Actions (`ubuntu-latest`, native x86-64, no
+qemu), the CLI's `check` step measured **2.9 ms** and **4.2 ms** between step
+log timestamps. That is 35–60× faster than the emulated numbers above.
 
 ## Implementation 3: Z3
 
@@ -190,7 +197,7 @@ Lean and Rattle, and it neither replaces nor strengthens either export path.
 | --- | --- | --- | --- |
 | What is proved | `check → ValidLayout`, per-document certificate by kernel reduction | contracts on the compiled checker, once | `check_sound` over an SMT model, once |
 | Cost to prove | **79–159 s** clean library build (10 jobs); ~0.7 GB peak | **10,337 s** emulated (est. 1–1.5 h native) | **~7–8 s** (13 proofs, loaded host) |
-| Cost per document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** (1 page) | **138–260 ms emulated, ~33 MB**; est. 5–30 ms native | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document |
+| Cost per document | **6.7–7.0 s, 11 s CPU, ~1.05 GB** (1 page) | **3.9–6.4 ms checker** native x86-64 (~5 MB); full bundle export **0.09–0.13 s** CI / 0.33–0.44 s Modal; 138–260 ms emulated (~33 MB) | **0.47–0.58 s CPU, ~52 MB** if the 13-proof script is rerun per export; still does not inspect the document |
 | What runs in production | Lean kernel on each export | proved native binary | nothing; proof is offline |
 | Evidence you ship | certificate + theorem | proved executable + SHA-256 + RR1 replay | script + Z3 binary |
 | Trusted base | Lean kernel + axiom audit | Rattle compiler/checker, proof kit logic, x86-64 model | Z3 solver (no independent certificate) |
@@ -235,15 +242,43 @@ converted to plain Typst, LaTeX and HTML layouts) at host load average 21–37:
 | headless Chromium to PDF, fresh profile, cold, 3 runs | 1-page résumé HTML | **7.3–9.7 s**, ~210 MB main-process RSS |
 | headless Chromium to PDF, fresh profile, cold, 3 runs | 2-page CV HTML | **9.0–12.6 s**, ~208 MB main-process RSS |
 
-Read this table carefully. Every number is inflated by a loaded host; the
-spread is wide because the load average moved during the runs. Chromium's
+Read this table carefully. Every aarch64 number is inflated by a loaded host;
+the spread is wide because the load average moved during the runs. Chromium's
 7–13 s is a **cold start**, not a representative warm cost, and the published
 ~0.25–1 s warm figure is the more useful one; its RSS excludes helper
 processes. Tectonic's first run on an empty cache took 54 s and downloaded
-about 38 MB of packages; the table excludes that one-time bundle download. The
-`export-rattle` numbers cover layout, not PDF serialization or the proved check.
-We are not claiming that Rattle's generator beats Typst: Typst's measured
-0.20–0.75 s is in the same range as our generator on this host.
+about 38 MB of packages; the table excludes that one-time bundle download. On
+this loaded host, Rattle `export-rattle` (374–425 ms medians) and Typst
+(399–439 ms medians) are in the same rough range.
+
+### Native x86-64 CI numbers (no qemu)
+
+GitHub Actions runs the same dummy examples through `scripts/demo.sh` on a
+native x86-64 `ubuntu-latest` runner. Deltas between step-log timestamps in the
+latest CI run (`52346354781`, commit `c424819`) were:
+
+| CI step | 1-page résumé | 2-page CV |
+| --- | ---: | ---: |
+| `export-rattle` (shaping, layout, `RR1`) | **24.1 ms** | **40.8 ms** |
+| `check` (proved checker) | **2.9 ms** | **4.2 ms** |
+| full `export` bundle (RR1 + checker + PDF + Poppler audit) | **89.5 ms** | **132.6 ms** |
+| `verify` bundle (re-encode, re-check, replay, audit) | **73.5 ms** | **114.1 ms** |
+
+The earlier CI run (`52345835808`) was faster still: **16.1 / 26.9 ms** for
+`export-rattle`, **73.1 / 99.7 ms** for full bundle export, and **61.2 / 88.0 ms**
+for `verify`. Build and test on the same runner: cold release build **1m16s–1m52s**,
+test harness rebuild **3.8–5.6 s**, and the 101-test suite ran in about
+**1.2–1.6 s**.
+
+These CI numbers are **faster than the Typst numbers we measured**: Typst took
+**277 / 198 ms minimum** and **399 / 439 ms median** for the same résumé/CV on
+the loaded aarch64 host. Even the full Rattle export bundle — including the
+proved checker, PDF emission, Poppler audit, and the replayable evidence — is
+**90–133 ms**, comfortably below Typst's measured medians. The comparison is
+not same-host: Typst ran on the loaded 4-vCPU aarch64 box, while these Rattle
+numbers come from a native x86-64 GitHub Actions runner. We did not measure
+Typst on the CI runner, so this is a measured win in the runs we have, not a
+hardware-controlled benchmark.
 
 What we can say is the shape of the comparison:
 
@@ -283,7 +318,8 @@ a headline.
    saved about 1.4 s of CPU and 0.2–0.3 GB per export, with identical kernel
    behavior.
 4. **Emulation wrecks small timings.** Our Rattle per-document figures are mostly
-   qemu startup. The 4.6× larger input costing almost the same is the tell.
+   qemu startup. The 4.6× larger input costing almost the same, and native
+   x86-64 taking 3.9–6.4 ms versus 138–260 ms under emulation, are the tell.
 5. **"Verified" has a perimeter.** The useful question is not "is it proved?" but
    "what exactly is the theorem about, and what executes in production?"
 
@@ -292,14 +328,23 @@ a headline.
 - Host: 4 vCPU aarch64 Linux, 24 GB RAM, load average between 24 and 66 during
   runs. The machine was running unrelated automation, so every wall-clock
   number here is an upper bound.
+- Native x86-64 numbers come from two sources: GitHub Actions `ubuntu-latest`
+  runs `52346354781` (commit `c424819`) and `52345835808` (commit `06dd7ab`),
+  and an x86-64 Modal sandbox at commit `6b1f86c` recorded in
+  [`TIMINGS.md`](TIMINGS.md). CI demo timings are deltas between step-log
+  timestamps (millisecond precision) around `scripts/demo.sh`, so they include
+  shell and process startup rather than being loop medians. Typst was not
+  measured on the CI runner.
 - Lean per-document numbers are from `docs/tdd.md` in the private generator
   repository, measured on the same machine on a private fixture. The Lean
   library-build time (79–159 s) was re-measured there from a clean `lake build`
   on the same host at load average 23–38. Rattle per-document numbers
   come from the same private fixtures. Neither can be re-run from this
   repository, which ships dummy data.
-- Rattle's checker is an x86-64 executable; every timing here is under qemu or
-  docker emulation. Native figures are labelled as estimates throughout.
+- Rattle's checker is an x86-64 executable. Emulated numbers used qemu/docker
+  on the aarch64 host; native x86-64 numbers (3.9–6.4 ms checker median,
+  4.5–5.0 MB RSS, 0.09–0.13 s full CI bundle) were measured natively without
+  qemu.
 - The Z3 figures are three runs each of one script, including interpreter and
   `libz3` import time.
 - The Rattle export, Typst, Tectonic and Chromium figures use the dummy examples

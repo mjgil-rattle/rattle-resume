@@ -53,6 +53,22 @@ Earlier aarch64-host measurements ran the x86-64 checker through
 roughly **35–60× faster** (2–6 ms vs 140–260 ms) and the checker process itself
 needs **~5 MB** rather than ~33 MB (the emulator dominates that RSS).
 
+## GitHub Actions CI (native x86-64, no qemu)
+
+Run `52346354781` (commit `c424819`, `ubuntu-latest`) and the earlier run
+`52345835808` (commit `06dd7ab`), deltas between step-log timestamps around
+`scripts/demo.sh`:
+
+| Step | Run 52346354781 résumé / CV | Run 52345835808 résumé / CV |
+| --- | ---: | ---: |
+| `export-rattle` | 24.1 / 40.8 ms | 16.1 / 26.9 ms |
+| `check` | 2.9 / 4.2 ms | 2.4 / 3.5 ms |
+| `export` bundle | 89.5 / 132.6 ms | 73.1 / 99.7 ms |
+| `verify` bundle | 73.5 / 114.1 ms | 61.2 / 88.0 ms |
+
+Build/test: cold release build 1m52s / 1m16s; test harness rebuild 5.55 s /
+3.77 s; 101 tests passed in about 1.6 s / 1.2 s.
+
 ## Reproduce
 
 `scripts/bench.py` runs the native local timings for a built checkout (with
