@@ -193,3 +193,294 @@ fn position_audit_rejects_a_shift_inside_a_compacted_text_run() {
     let err = resume_pdf::audit_geometry(&tampered, &plan).unwrap_err();
     assert!(err.to_string().contains("origin shifted"), "{err:#}");
 }
+
+fn link_annotation_count(bytes: &[u8]) -> usize {
+    use lopdf::Object;
+    let pdf = lopdf::Document::load_mem(bytes).unwrap();
+    let mut count = 0;
+    for page_id in pdf.get_pages().into_values() {
+        let Ok(page) = pdf.get_dictionary(page_id) else {
+            continue;
+        };
+        let Ok(annots) = page.get(b"Annots") else {
+            continue;
+        };
+        if let Ok((_, Object::Array(items))) = pdf.dereference(annots) {
+            count += items.len();
+        }
+    }
+    count
+}
+
+#[test]
+fn emit_is_deterministic_compact_and_tagged() {
+    let book = FontBook::bundled().unwrap();
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/resume.json")).unwrap();
+    let p = doc.profile.clone().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let compact = resume_pdf::emit(&accepted, &book).unwrap();
+    let compact_again = resume_pdf::emit(&accepted, &book).unwrap();
+    assert_eq!(compact, compact_again);
+    assert!(compact.starts_with(b"%PDF-1.7") || compact.starts_with(b"%PDF-1."));
+    let legacy = resume_pdf::emit_legacy(&accepted, &book).unwrap();
+    let legacy_again = resume_pdf::emit_legacy(&accepted, &book).unwrap();
+    assert_eq!(legacy, legacy_again);
+    assert!(legacy.starts_with(b"%PDF-1."));
+    assert!(compact.len() <= legacy.len());
+    assert_eq!(
+        link_annotation_count(&compact),
+        link_annotation_count(&legacy)
+    );
+
+    let pdf = lopdf::Document::load_mem(&compact).unwrap();
+    let pages = pdf.get_pages();
+    assert_eq!(pages.len(), plan.pages);
+    let catalog = pdf.catalog().unwrap();
+    assert!(
+        catalog.get(b"StructTreeRoot").is_ok(),
+        "PDF must carry a tag tree"
+    );
+    let first_page = pdf.get_dictionary(*pages.get(&1).unwrap()).unwrap();
+    let media = pdf
+        .dereference(first_page.get(b"MediaBox").unwrap())
+        .unwrap()
+        .1;
+    let values: Vec<f64> = media
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_float_f64().unwrap())
+        .collect();
+    assert_eq!(values, vec![0.0, 0.0, 612.0, 792.0]);
+}
+
+#[test]
+fn link_annotations_match_audit_and_links_survive_both_renderers() {
+    let book = FontBook::bundled().unwrap();
+    let mut header = vec![
+        HeaderCell {
+            lines: vec![vec![{
+                let mut s = Span::plain("GitHub");
+                s.link = Some("https://github.com/example".into());
+                s
+            }]],
+        },
+        HeaderCell {
+            lines: vec![vec![Span::plain("Jane Doe")]],
+        },
+        HeaderCell {
+            lines: vec![vec![{
+                let mut s = Span::plain("Site");
+                s.link = Some("https://example.dev".into());
+                s
+            }]],
+        },
+    ];
+    header.truncate(3);
+    while header.len() < 3 {
+        header.push(HeaderCell {
+            lines: vec![vec![Span::plain("Header")]],
+        });
+    }
+    let mut link_span = Span::plain("example link");
+    link_span.link = Some("https://example.com".into());
+    let doc = Document {
+        schema: SCHEMA,
+        source_digest: None,
+        profile: None,
+        header,
+        blocks: vec![
+            Block::bullet("b", vec![Span::plain("See "), link_span], 2),
+            Block::bullet("plain", vec![Span::plain("No link here")], 1),
+        ],
+    };
+    let p = Profile::default();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    let legacy = resume_pdf::emit_legacy(&accepted, &book).unwrap();
+    let (clusters, links) = resume_pdf::audit_geometry(&bytes, &plan).unwrap();
+    assert!(clusters > 0);
+    assert_eq!(links, 3);
+    assert_eq!(link_annotation_count(&bytes), 3);
+    assert_eq!(link_annotation_count(&legacy), 3);
+    assert_eq!(resume_pdf::audit_geometry(&legacy, &plan).unwrap().1, 3);
+}
+
+#[test]
+fn multi_page_example_renders_with_headers_on_each_page() {
+    if !have_poppler() {
+        eprintln!("skipping: poppler-utils is not installed");
+        return;
+    }
+    let book = FontBook::bundled().unwrap();
+    let doc: Document = serde_json::from_str(include_str!("../../../examples/cv.json")).unwrap();
+    let p = doc.profile.clone().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    assert!(plan.pages > 1);
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    let dir = temp_dir("multipage");
+    std::fs::write(dir.join("resume.pdf"), &bytes).unwrap();
+    let info = Command::new("pdfinfo")
+        .arg(dir.join("resume.pdf"))
+        .output()
+        .unwrap();
+    let info_text = String::from_utf8(info.stdout).unwrap();
+    assert!(info_text
+        .lines()
+        .any(|l| l.starts_with("Pages:") && l.trim().ends_with(&plan.pages.to_string())));
+    assert!(info_text
+        .lines()
+        .any(|l| l.starts_with("Tagged:") && l.trim().ends_with("yes")));
+
+    let out = Command::new("pdftotext")
+        .arg("-raw")
+        .arg(dir.join("resume.pdf"))
+        .arg("-")
+        .output()
+        .unwrap();
+    let extracted = String::from_utf8(out.stdout).unwrap();
+    assert!(extracted.contains("Jane Doe"));
+    assert!(extracted.contains("Acme Analytics"));
+    assert!(extracted.contains("Selected Projects"));
+    let (clusters, links) = resume_pdf::audit_geometry(&bytes, &plan).unwrap();
+    assert!(clusters > 100);
+    assert!(links >= 4);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn styled_and_unicode_text_extracts_in_order() {
+    if !have_poppler() {
+        eprintln!("skipping: poppler-utils is not installed");
+        return;
+    }
+    let book = FontBook::bundled().unwrap();
+    let bold = Span {
+        face: Face::Bold,
+        ..Span::plain("Bold")
+    };
+    let italic = Span {
+        face: Face::Italic,
+        ..Span::plain("Italic")
+    };
+    let mut caps = Span::plain("Small Caps");
+    caps.small_caps = true;
+    let doc = Document::single(Block::bullet(
+        "styled",
+        vec![
+            bold,
+            Span::plain(" "),
+            italic,
+            Span::plain(" "),
+            caps,
+            Span::plain(" café e\u{0301}"),
+        ],
+        1,
+    ));
+    let p = Profile::default();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    for bytes in [
+        resume_pdf::emit(&accepted, &book).unwrap(),
+        resume_pdf::emit_legacy(&accepted, &book).unwrap(),
+    ] {
+        let dir = temp_dir("styled");
+        std::fs::write(dir.join("resume.pdf"), &bytes).unwrap();
+        let out = Command::new("pdftotext")
+            .arg("-raw")
+            .arg(dir.join("resume.pdf"))
+            .arg("-")
+            .output()
+            .unwrap();
+        let extracted = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            extracted.contains("Bold Italic Small Caps"),
+            "{extracted:?}"
+        );
+        assert!(extracted.contains("café e"), "{extracted:?}");
+        assert!(resume_pdf::audit_geometry(&bytes, &plan).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn audit_geometry_rejects_a_changed_plan() {
+    let book = FontBook::bundled().unwrap();
+    let doc = Document::single(Block::bullet(
+        "b",
+        vec![Span::plain("Compiler audit test")],
+        1,
+    ));
+    let p = Profile::default();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    assert!(resume_pdf::audit_geometry(&bytes, &plan).is_ok());
+
+    let mut shifted = plan.clone();
+    shifted.blocks[0].lines[0].runs[0].x += GRID;
+    assert!(resume_pdf::audit_geometry(&bytes, &shifted).is_err());
+
+    let mut missing_page = plan.clone();
+    missing_page.pages = 2;
+    assert!(resume_pdf::audit_geometry(&bytes, &missing_page).is_err());
+
+    let mut extra_block = plan.clone();
+    extra_block.blocks[0].lines[0].runs.clear();
+    assert!(resume_pdf::audit_geometry(&bytes, &extra_block).is_err());
+}
+
+#[test]
+fn decorations_and_empty_blocks_render() {
+    let book = FontBook::bundled().unwrap();
+    let mut doc = Document::single(Block::bullet("s", vec![Span::plain("Section")], 1));
+    doc.blocks[0].kind = Kind::Section;
+    doc.blocks[0].keep_next = true;
+    let mut second = Block::bullet("b", vec![Span::plain("Bullet")], 1);
+    second.label = vec![Span::plain("Label: ")];
+    doc.blocks.push(second);
+    let mut p = Profile::default();
+    p.header_rule = Some(pt(58));
+    p.header_rule_thickness = pt(1);
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    let (clusters, links) = resume_pdf::audit_geometry(&bytes, &plan).unwrap();
+    assert!(clusters > 0);
+    assert_eq!(links, 0);
+    assert_eq!(link_annotation_count(&bytes), 0);
+    let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+    assert_eq!(pdf.get_pages().len(), 1);
+}
+
+#[test]
+fn custom_page_size_is_emitted_accurately() {
+    let book = FontBook::bundled().unwrap();
+    let doc = Document::single(Block::bullet("b", vec![Span::plain("A4 test")], 1));
+    let mut p = Profile::default();
+    p.width = pt(595);
+    p.height = pt(842);
+    let plan = layout(&doc, &p, &book).unwrap();
+    let accepted = accepted(&doc, &p, &book, &plan);
+    let bytes = resume_pdf::emit(&accepted, &book).unwrap();
+    let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+    let page = pdf
+        .get_dictionary(*pdf.get_pages().get(&1).unwrap())
+        .unwrap();
+    let media = pdf
+        .dereference(page.get(b"MediaBox").unwrap())
+        .unwrap()
+        .1
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_float_f64().unwrap())
+        .collect::<Vec<_>>();
+    assert!((media[2] - 595.0).abs() < 0.01);
+    assert!((media[3] - 842.0).abs() < 0.01);
+    assert!(resume_pdf::audit_geometry(&bytes, &plan).is_ok());
+}

@@ -14,3 +14,4 @@ resume-proof = { path = "../resume-proof" }
 
 [dev-dependencies]
 resume-layout = { path = "../resume-layout" }
+serde_json.workspace = true

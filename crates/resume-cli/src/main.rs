@@ -21,8 +21,8 @@ fn flags(args: &[String]) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 
-fn checker_path(options: &mut BTreeMap<String, String>) -> Result<PathBuf> {
-    match options.remove("--rattle-checker") {
+fn resolve_checker(option: Option<String>) -> Result<PathBuf> {
+    match option {
         Some(path) => Ok(PathBuf::from(path)),
         None => match std::env::var_os("RATTLE_CHECKER") {
             Some(path) => Ok(PathBuf::from(path)),
@@ -45,9 +45,9 @@ fn export(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
-    let checker = checker_path(&mut options)?;
+    let checker_option = options.remove("--rattle-checker");
     ensure!(options.is_empty(), "unknown export options");
-    let checker = RattleChecker::load(&checker)?;
+    let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
@@ -119,10 +119,10 @@ fn export(args: &[String]) -> Result<()> {
 fn verify(args: &[String]) -> Result<()> {
     let dir = Path::new(&args[0]);
     let mut options = flags(&args[1..])?;
-    let checker = checker_path(&mut options)?;
+    let checker_option = options.remove("--rattle-checker");
     ensure!(options.is_empty(), "unknown verify options");
     let manifest = bundle::check_manifest(dir)?;
-    let checker = RattleChecker::load(&checker)?;
+    let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
     ensure!(
         checker.digest() == manifest.rattle_checker_digest.as_str(),
         "Rattle checker digest differs from bundle"
@@ -204,8 +204,9 @@ fn export_rattle(args: &[String]) -> Result<()> {
 fn check(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let rr1 = PathBuf::from(options.remove("--input").context("--input is required")?);
-    let checker = checker_path(&mut options)?;
+    let checker_option = options.remove("--rattle-checker");
     ensure!(options.is_empty(), "unknown check options");
+    let checker = resolve_checker(checker_option)?;
     let verdict = resume_proof::run_rattle_check(&checker, &rr1)?;
     println!("checker_verdict={}", if verdict { "true" } else { "false" });
     if verdict {
