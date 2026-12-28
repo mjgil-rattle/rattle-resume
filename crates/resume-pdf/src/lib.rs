@@ -279,12 +279,16 @@ fn emit_with(
     let p = accepted.profile();
     let plan = accepted.plan();
     ensure!(
-        book.hashes() == plan.fonts,
+        plan.fonts.len() == 3
+            && [Face::Regular, Face::Bold, Face::Italic]
+                .into_iter()
+                .enumerate()
+                .all(|(i, face)| plan.fonts[i] == book.hash(face)),
         "font bundle changed after proof"
     );
     let fonts = [Face::Regular, Face::Bold, Face::Italic]
         .into_iter()
-        .map(|face| Font::new(book.data_arc(face).into(), 0).context("PDF font parsing"))
+        .map(|face| Font::new(book.data(face).into(), 0).context("PDF font parsing"))
         .collect::<Result<Vec<_>>>()?;
     let mut document = Pdf::new_with(SerializeSettings {
         enable_tagging: true,

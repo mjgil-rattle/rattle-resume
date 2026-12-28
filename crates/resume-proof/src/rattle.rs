@@ -10,7 +10,7 @@ use resume_model::*;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 struct Encoder {
     out: Vec<u8>,
@@ -49,8 +49,14 @@ fn push_i64(out: &mut Vec<u8>, value: i64) {
 }
 
 impl Encoder {
+    fn empty() -> Self {
+        Self {
+            out: Vec::with_capacity(128),
+        }
+    }
+
     fn new() -> Self {
-        let mut out = Vec::with_capacity(64 * 1024);
+        let mut out = Vec::with_capacity(128 * 1024);
         out.extend_from_slice(b"RR1\n");
         Self { out }
     }
@@ -135,8 +141,7 @@ impl Encoder {
     }
 
     fn run(&mut self, r: &Run, book: &FontBook) -> Result<()> {
-        let ids = r.shape.glyphs.iter().map(|g| g.id).collect::<Vec<_>>();
-        let boxes = book.glyph_boxes(r.shape.face, &ids)?;
+        book.prepare_glyph_boxes_iter(r.shape.face, r.shape.glyphs.iter().map(|g| g.id))?;
         self.i64(r.x);
         self.i64(r.y);
         self.u32(r.shape.face.index())?;
@@ -144,8 +149,9 @@ impl Encoder {
         self.i64(r.shape.advance);
         self.bytes(r.shape.text.as_bytes())?;
         self.u32(r.shape.glyphs.len())?;
-        for (g, glyph_box) in r.shape.glyphs.iter().zip(&boxes) {
-            let units = (*glyph_box).map(|b| Rect {
+        for g in &r.shape.glyphs {
+            let glyph_box = book.glyph_box(r.shape.face, g.id);
+            let units = glyph_box.map(|b| Rect {
                 left: b.x_min.into(),
                 top: -i64::from(b.y_max),
                 right: b.x_max.into(),
@@ -251,16 +257,28 @@ pub fn encode_rattle(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) 
     enc.profile(p)?;
     enc.u32(plan.pages)?;
 
+    // The expected `Spec` list and each planned block carry identical spec
+    // bytes. Encode every spec once and splice it into both sections.
+    let specs = doc
+        .blocks
+        .iter()
+        .map(|s| {
+            let mut e = Encoder::empty();
+            e.spec(s)?;
+            Ok(e.out)
+        })
+        .collect::<Result<Vec<_>>>()?;
+
     // expected: Vec<Spec>
     enc.u32(doc.blocks.len())?;
-    for s in &doc.blocks {
-        enc.spec(s)?;
+    for spec in &specs {
+        enc.out.extend_from_slice(spec);
     }
 
     // blocks: Vec<Block>
     enc.u32(plan.blocks.len())?;
-    for (s, b) in doc.blocks.iter().zip(&plan.blocks) {
-        enc.spec(s)?;
+    for (spec, b) in specs.iter().zip(&plan.blocks) {
+        enc.out.extend_from_slice(spec);
         enc.str(&b.id)?;
         enc.u32(b.page)?;
         enc.rect(b.region);
@@ -313,7 +331,7 @@ pub fn encode_rattle(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) 
 
 /// Run the proved `resume_rattle_check` binary on an `RR1` file and return
 /// whether the layout was accepted (`verdict=true`).
-pub fn run_rattle_check(binary: &Path, rr1_path: &Path) -> Result<bool> {
+fn rattle_command(binary: &Path) -> Result<Command> {
     let mut command = Command::new(binary);
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     {
@@ -328,6 +346,11 @@ pub fn run_rattle_check(binary: &Path, rr1_path: &Path) -> Result<bool> {
             command.arg(binary);
         }
     }
+    Ok(command)
+}
+
+pub fn run_rattle_check(binary: &Path, rr1_path: &Path) -> Result<bool> {
+    let mut command = rattle_command(binary)?;
     let output = command
         .arg(rr1_path)
         .output()
@@ -391,6 +414,21 @@ impl RattleChecker {
         self.certify_unchecked(doc, p, book, plan, directory)
     }
 
+    /// Certify a freshly laid-out plan while taking ownership of the inputs,
+    /// avoiding a redundant document/profile/plan clone.
+    #[doc(hidden)]
+    pub fn certify_fresh_owned(
+        &self,
+        doc: Document,
+        p: Profile,
+        book: &FontBook,
+        plan: Plan,
+        directory: &Path,
+    ) -> Result<super::AcceptedPlan> {
+        let (rr1_digest, report) = self.certify_report(&doc, &p, book, &plan, directory)?;
+        Ok(super::AcceptedPlan::new(doc, p, plan, report).with_rr1_digest(rr1_digest))
+    }
+
     fn certify_unchecked(
         &self,
         doc: &Document,
@@ -399,6 +437,35 @@ impl RattleChecker {
         plan: &Plan,
         directory: &Path,
     ) -> Result<super::AcceptedPlan> {
+        let (rr1_digest, report) = self.certify_report(doc, p, book, plan, directory)?;
+        Ok(
+            super::AcceptedPlan::new(doc.clone(), p.clone(), plan.clone(), report)
+                .with_rr1_digest(rr1_digest),
+        )
+    }
+
+    fn certify_report(
+        &self,
+        doc: &Document,
+        p: &Profile,
+        book: &FontBook,
+        plan: &Plan,
+        directory: &Path,
+    ) -> Result<(String, String)> {
+        self.start_check(doc, p, book, plan, directory)?.finish()
+    }
+
+    /// Encode and launch the proved checker without waiting, so fresh exports
+    /// can emit the PDF and bundle artifacts while the checker runs.
+    #[doc(hidden)]
+    pub fn start_check(
+        &self,
+        doc: &Document,
+        p: &Profile,
+        book: &FontBook,
+        plan: &Plan,
+        directory: &Path,
+    ) -> Result<PendingCheck> {
         let rr1 = encode_rattle(doc, p, book, plan)?;
         fs::create_dir_all(directory)?;
         let directory = directory.canonicalize()?;
@@ -415,20 +482,76 @@ impl RattleChecker {
         let mut file = options.open(&binary)?;
         let written = file.write_all(&self.bytes);
         drop(file);
-        let verdict = written
-            .context("write checker snapshot")
-            .and_then(|()| run_rattle_check(&binary, &input));
-        fs::remove_file(&binary)?;
-        ensure!(verdict?, "rattle checker rejected the layout");
-        let rr1_digest = digest(&rr1);
+        if let Err(error) = written {
+            let _ = fs::remove_file(&binary);
+            return Err(error).context("write checker snapshot");
+        }
+        let mut command = rattle_command(&binary)?;
+        let child = command
+            .arg(&input)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("launch rattle checker {}", binary.display()));
+        match child {
+            Ok(child) => Ok(PendingCheck {
+                child: Some(child),
+                binary,
+                rr1_digest: digest(&rr1),
+                checker_digest: self.digest.clone(),
+                proof_path: directory.join("proof.log"),
+            }),
+            Err(error) => {
+                let _ = fs::remove_file(&binary);
+                Err(error)
+            }
+        }
+    }
+}
+
+/// A proved-checker process that has been launched but not waited for.
+pub struct PendingCheck {
+    child: Option<Child>,
+    binary: std::path::PathBuf,
+    rr1_digest: String,
+    checker_digest: String,
+    proof_path: std::path::PathBuf,
+}
+
+impl PendingCheck {
+    pub fn finish(mut self) -> Result<(String, String)> {
+        let child = self.child.take().expect("pending checker");
+        let output = child
+            .wait_with_output()
+            .context("wait for rattle checker")?;
+        let _ = fs::remove_file(&self.binary);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        ensure!(
+            output.status.success(),
+            "rattle checker failed ({}): {stdout}{stderr}",
+            output.status
+        );
+        match stdout.trim() {
+            "verdict=true" => {}
+            "verdict=false" => anyhow::bail!("rattle checker rejected the layout"),
+            _ => anyhow::bail!("unexpected rattle checker output: {stdout}{stderr}"),
+        }
         let report = format!(
             "checker_sha256={}\nrr1_sha256={}\nverdict=true\n",
-            self.digest, rr1_digest
+            self.checker_digest, self.rr1_digest
         );
-        fs::write(directory.join("proof.log"), &report)?;
-        Ok(
-            super::AcceptedPlan::new(doc.clone(), p.clone(), plan.clone(), report)
-                .with_rr1_digest(rr1_digest),
-        )
+        fs::write(&self.proof_path, &report)?;
+        Ok((self.rr1_digest.clone(), report))
+    }
+}
+
+impl Drop for PendingCheck {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(&self.binary);
+        }
     }
 }
