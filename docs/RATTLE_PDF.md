@@ -89,18 +89,43 @@ Actions runner (no qemu), 10 runs per example after a warm-up:
 
 | Example | CPU time (median) | Wall time (min / median / max) | Peak RSS | PDF size |
 | --- | ---: | ---: | ---: | ---: |
-| résumé (1 page) | **6.56 ms** | 45.6 / 131.0 / 239.6 ms | 24.7 MB | **37,627 B** |
-| CV (2 pages) | **10.54 ms** | 10.8 / 120.2 / 120.9 ms | 27.3 MB | **47,946 B** |
+| résumé (1 page) | **8.05 ms** | 37.6 / 120.9 / 332.1 ms | 24.9 MB | **37,627 B** |
+| CV (2 pages) | **12.80 ms** | 13.6 / 15.9 / 91.5 ms | 27.5 MB | **47,946 B** |
 
-The CPU time is stable across runs (6.49–6.72 ms and 10.30–10.92 ms); the wall
-spread is runner scheduling/throttling noise, not work in the emitter. The
-emitter includes CFF subsetting, subr renumbering, dynamic-Huffman compression,
-object-stream packing and xref-stream generation.
+Across two CI runs the emitter CPU time was 6.56–8.05 ms (résumé) and
+10.54–12.80 ms (CV); the wall spread is runner scheduling/throttling noise, not
+work in the emitter. The emitter includes CFF subsetting, subr renumbering,
+dynamic-Huffman compression, object-stream packing and xref-stream generation.
 
 For comparison, the full Krilla Rust PNG-free PDF path was 23–41 ms wall in the
 same CI job's earlier layout/PDF stage benchmark (the Rattle emitter can be run
 inside the CLI with `--rattle-pdf-emitter`, which adds the Rust shaping/layout
 stage and Poppler audit around it).
+
+
+## Full same-host CI run vs Typst
+
+Latest full GitHub Actions run (`52403551713`, commit `00ad219`, native x86-64
+Ubuntu runner, 15 measured runs after warm-up, Typst 0.15.1):
+
+| Example / metric | Rattle | Typst | Result |
+| --- | ---: | ---: | --- |
+| Résumé: layout + PDF (median wall) | 32.26 ms | 39.89 ms | Rattle 1.24× faster |
+| Résumé: full proof bundle (median wall) | 67.93 ms | — | — |
+| Résumé: Rattle PDF emitter (median CPU) | 8.05 ms | — | — |
+| Résumé: PDF size | **37,627 B** | 50,559 B | Rattle 25.6% smaller |
+| Résumé: peak RSS (layout+PDF vs Typst) | 11.1 MB | 32.1 MB | Rattle 2.9× lower |
+| CV: layout + PDF (median wall) | 45.11 ms | 47.04 ms | Rattle 4.1% faster |
+| CV: full proof bundle (median wall) | 93.34 ms | — | — |
+| CV: Rattle PDF emitter (median CPU) | 12.80 ms | — | — |
+| CV: PDF size | **47,946 B** | 69,043 B | Rattle 30.6% smaller |
+| CV: peak RSS (layout+PDF vs Typst) | 13.1 MB | 33.4 MB | Rattle 2.6× lower |
+
+The "layout + PDF" Rattle row uses the Rust/Krilla emitter; the direct Rattle
+PDF emitter CPU row is separate. Typst compiles the same dummy content with the
+same pinned Linux Libertine O fonts. The full Rattle proof bundle includes
+layout, RR1 proof evidence, checker receipt, PDF emission, Poppler audit and
+manifest hashing, so it is not directly comparable to bare `typst compile`.
 
 ## Known limitations (prototype)
 
