@@ -201,6 +201,33 @@ fn export_rattle(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn export_pdf(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let doc: Document = bundle::read_json(&input)?;
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    ensure!(options.is_empty(), "unknown export-pdf options");
+    let book = FontBook::bundled()?;
+    let plan = resume_layout::layout(&doc, &p, &book)?;
+    let accepted = resume_proof::accepted_from_evidence(&doc, &p, &book, &plan, String::new())?;
+    let bytes = resume_pdf::emit(&accepted, &book)?;
+    std::fs::write(&out, &bytes)?;
+    println!(
+        "Exported PDF ({} bytes, {} page(s)): {}",
+        bytes.len(),
+        plan.pages,
+        out.display()
+    );
+    Ok(())
+}
+
 fn check(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let rr1 = PathBuf::from(options.remove("--input").context("--input is required")?);
@@ -221,6 +248,7 @@ fn main() {
     let result = match args.first().map(String::as_str) {
         Some("export") => export(&args[1..]),
         Some("export-rattle") => export_rattle(&args[1..]),
+        Some("export-pdf") => export_pdf(&args[1..]),
         Some("verify") if args.len() >= 2 => verify(&args[1..]),
         Some("check") => check(&args[1..]),
         Some("profile") if args.len() == 1 => {
@@ -234,6 +262,7 @@ fn main() {
             println!(
                 "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume export-rattle --input DOC.json --out FILE.rr1 [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume profile\n\n\

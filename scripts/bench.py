@@ -3,6 +3,9 @@
 
 Requires a built checkout (target/release/rattle-resume), Poppler, and a
 runnable prebuilt/checker path. Intended for a native host (no qemu).
+
+This is the older standalone timing helper. For the same-host Rattle-vs-Typst
+comparison with separate layout, PDF, and bundle stages, see bench_ci.py.
 """
 
 import json
@@ -105,6 +108,9 @@ def main():
             rr1 = temp / f"{name}.rr1"
             results[f"export_rattle_{name}"] = run_timed(
                 [BIN, "export-rattle", "--input", f"examples/{name}.json", "--out", rr1]
+            )
+            results[f"export_pdf_{name}"] = run_timed(
+                [BIN, "export-pdf", "--input", f"examples/{name}.json", "--out", temp / f"{name}.pdf"]
             )
             results[f"checker_{name}"] = measure_loop([CHECKER, rr1], 20)
             results[f"checker_{name}_time_v"] = run_timed([CHECKER, rr1])
