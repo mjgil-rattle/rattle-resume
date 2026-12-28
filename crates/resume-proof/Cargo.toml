@@ -1,0 +1,12 @@
+[package]
+name = "resume-proof"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+resume-model = { path = "../resume-model" }
+resume-fonts = { path = "../resume-fonts" }
+resume-layout = { path = "../resume-layout" }

@@ -1,0 +1,166 @@
+# rattle-resume
+
+A proof-checked résumé layout checker and a deterministic PDF résumé generator.
+
+`rattle-resume` has two halves:
+
+- **A Rattle specification and checker** (`lib/`, `bin/`) that states the layout
+  acceptance policy for structured résumés and CVs. The checker is proved once
+  for every input and compiled to a small native executable; each export runs
+  that proved executable instead of re-running a kernel proof per document.
+- **A Rust generator** (`crates/`) that reads a typed JSON document, shapes text
+  with HarfRust, plans lines, pages and links, emits a tagged PDF with Krilla,
+  encodes the layout as an `RR1` evidence file, runs the Rattle checker, and
+  verifies every artifact in the resulting bundle with SHA-256 digests and a
+  Poppler audit.
+
+All sample documents, links, and rendered PDFs in this repository are
+**fictional**, generated from dummy data (`Jane Doe`, `example.com`,
+`example.edu`, `example.dev`, `example.invalid`). No real personal data is
+included.
+
+## Features
+
+- Structured, versioned JSON document input (header cells, sections, rows,
+  bullets, labels, page groups, explicit page breaks and spacing).
+- Deterministic line breaking, pagination, and layout planning with integer
+  geometry in 1/4096 PDF-point units.
+- Real OpenType shaping through HarfRust (`smcp` small caps, small annotations,
+  kerning, clusters) and static Linux Libertine O fonts bundled with their
+  license.
+- Tagged, searchable PDF output through Krilla, with embedded fonts, Unicode
+  maps, internal and external links, and byte-identical replay.
+- A machine-checkable `RR1` evidence format and a proved `resume_rattle_check`
+  executable whose consistency is enforced by the bundle manifest.
+- An independent Poppler audit (`pdfinfo`, `pdftotext`, `pdffonts`) and a
+  geometry-origin audit of the emitted PDF operators.
+- Examples: a one-page résumé and a multi-page CV, each with source JSON and a
+  rendered PDF.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `lib/`, `bin/`, `Rattle.json` | Rattle specification, proofs, and the checker program |
+| `crates/resume-model` | Document/profile schema and validation |
+| `crates/resume-fonts` | Font loading, shaping, glyph bounds |
+| `crates/resume-layout` | Layout planner and pagination |
+| `crates/resume-pdf` | PDF serialization and geometry audit |
+| `crates/resume-proof` | `RR1` encoder and proved-checker runner |
+| `crates/resume-cli` | `rattle-resume` command-line interface |
+| `assets/fonts` | Bundled static fonts and license |
+| `examples/` | Dummy résumé and CV JSON plus rendered PDFs |
+| `prebuilt/` | Prebuilt x86-64 Linux checker with checksum |
+| `docs/` | Design, verification record, and feature roadmap |
+| `scripts/` | Demo and checker wrapper scripts |
+
+## Prerequisites
+
+- Rust 1.94.1 (`rust-toolchain.toml` pins the toolchain).
+- Poppler utilities for the PDF audit: `pdfinfo`, `pdftotext`, `pdffonts`
+  (for example `apt-get install poppler-utils` or `brew install poppler`).
+- A proved `resume_rattle_check` executable:
+  - use `prebuilt/resume_rattle_check-linux-x86_64` on x86-64 Linux, or
+  - on arm64 Linux install `qemu-user` so `qemu-x86_64` can run the same
+    executable, or
+  - rebuild from `lib/`, `bin/`, and `Rattle.json` with the Rattle preview
+    toolchain (`cargo rattle prove`; see `docs/DESIGN.md`).
+
+## Quick start
+
+```sh
+cargo build --release --locked
+
+# Generate an RR1 layout file for the one-page example
+./target/release/rattle-resume export-rattle \
+  --input examples/resume.json --out resume.rr1
+
+# Run the proved checker directly on that evidence
+./target/release/rattle-resume check \
+  --input resume.rr1 \
+  --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+
+# Export a full bundle (RR1 evidence, proof receipt, PDF, manifest, fonts)
+./target/release/rattle-resume export \
+  --input examples/resume.json \
+  --out bundle-resume \
+  --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+
+# Independently reopen and replay every artifact in the bundle
+./target/release/rattle-resume verify bundle-resume \
+  --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+```
+
+`RATTLE_CHECKER=/path/to/resume_rattle_check` may be set instead of passing
+`--rattle-checker` on every command. `scripts/demo.sh` wraps the same flow for
+both examples.
+
+## Examples
+
+| File | Description |
+| --- | --- |
+| `examples/resume.json` | One-page dummy résumé with three sections and a skills block |
+| `examples/resume.pdf` | Rendered one-page PDF generated from `examples/resume.json` |
+| `examples/cv.json` | Multi-page dummy CV with grouped work entries |
+| `examples/cv.pdf` | Rendered multi-page PDF generated from `examples/cv.json` |
+
+To regenerate the PDFs from a clean checkout:
+
+```sh
+RATTLE_CHECKER=prebuilt/resume_rattle_check-linux-x86_64 scripts/demo.sh
+```
+
+The exported bundle is self-describing: `document.json`, `profile.json`,
+`plan.json`, `layout.rr1`, `proof.log`, `pdf-audit.txt`, `fonts/`, `fonts.json`,
+`Cargo.lock`, `resume.pdf`, and `manifest.json` with SHA-256 digests for every
+artifact.
+
+## Trust model and limits
+
+The Rattle checker is proved against the specification in `lib/specs/` and the
+proof record in `docs/proof-verdict/`. The proof establishes that, for any
+input accepted by the encoded `RR1` parser and checker, the layout satisfies the
+specified geometry, coverage, profile, block, header, page-group, and sequence
+predicates.
+
+The trust boundary still includes the Rattle compiler/checker, the Rust
+generator, font parsing, HarfRust shaping, Krilla PDF serialization, Poppler,
+and the operating system. The PDF output is audited for searchable text,
+reading order, embedded fonts with Unicode maps, links, page count, and cluster
+origins, but it is not a formal proof of PDF byte semantics, visual fidelity,
+or font shaping. A rejected layout is never silently repaired by shrinking text
+or margins. See `docs/DESIGN.md` for the full discussion.
+
+## Performance
+
+Measured on the development host (4 vCPU aarch64, December 2026):
+
+- Proved checker, one-page résumé (192 KB RR1): ~0.14–0.23 s under x86-64
+  emulation (dominated by process startup and emulation); estimated ~5–20 ms
+  and ~2–5 MB RSS natively on x86-64.
+- Proved checker, multi-page CV (878 KB RR1): ~0.19–0.26 s under the same
+  emulation; estimated ~10–30 ms natively.
+- One-time checker proof: 10,337 s (11 steps) with the x86-64 Rattle preview
+  kit under emulation on the aarch64 host; the proof record and checksums are
+  in `docs/proof-verdict/`.
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the feature-gap review against comparable open-source résumé/CV builders (critical features and nice-to-haves).
+
+## Testing
+
+```sh
+cargo test --release --locked
+```
+
+Tests that render or audit PDFs run fully when Poppler is installed and skip
+with a notice when it is not. `docs/VERIFICATION.md` records the proof verdict,
+the prebuilt checker checksum, and the verification commands used for this
+snapshot.
+
+## License
+
+0BSD for the project source; see `LICENSE`. Bundled fonts retain their own
+upstream license in `assets/fonts/LICENSE.txt`. Other Rust dependencies retain
+their respective licenses as recorded in `Cargo.lock`.

@@ -1,0 +1,30 @@
+{
+  "family": "Linux Libertine O",
+  "license": "OFL-1.1 (see LICENSE.txt for upstream dual-license notice)",
+  "faces": [
+    {
+      "face": "regular",
+      "file": "regular.otf",
+      "original": "LinLibertine_R.otf",
+      "sha256": "057bbfa1ac76133c8ae596eff0baf1fd662b2b60e830e6d45cfec5d21489eda3",
+      "face_index": 0,
+      "units_per_em": 1000
+    },
+    {
+      "face": "bold",
+      "file": "bold.otf",
+      "original": "LinLibertine_RB.otf",
+      "sha256": "56acd1e11373900e5420b9216f591a08050a9017284ac60ea56ddbaa53a58e02",
+      "face_index": 0,
+      "units_per_em": 1000
+    },
+    {
+      "face": "italic",
+      "file": "italic.otf",
+      "original": "LinLibertine_RI.otf",
+      "sha256": "f0632ade6a312b8cc30c348837e9f72a0768a42fe1c1e1509651a0a1d03ba4ee",
+      "face_index": 0,
+      "units_per_em": 1000
+    }
+  ]
+}

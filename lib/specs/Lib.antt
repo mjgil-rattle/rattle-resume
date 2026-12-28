@@ -1,0 +1,750 @@
+-- Spec vocabulary for the resume layout acceptance checker.
+--
+-- `specs.<name>` are the propositions that the contracts in `src/lib.rt`
+-- name. They mirror the Lean `ResumeVerify` predicates in
+-- `lean/ResumeVerify/{Model,Geometry,Coverage,Policy}.lean` of `resume-gen`.
+--
+-- The specification is written over the values a clause sees: an `i64` is a
+-- `ℤ`, a `u32` a `ℕ`, a `bool` a `Bool`, and a struct field is reached as
+-- `x.field` (or `x.now.field` for a `&T`).
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌<◌, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌/ℤ◌, leb_ℤ, ltb_ℤ, ◌≤ℤ◌, ◌<ℤ◌
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, map, ◌++◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from RattleGenerated.Prelude use ⊤
+from std.Path use ◌≡◌
+from native.List use length, get_elem?, take, drop
+from native.Bool use eqb
+use Rattle.resume_rattle.types as types
+
+-- `inside outer inner`: `inner` lies within `outer` and is a well-formed box.
+-- Its arguments are the eight coordinates the clause sees for the two boxes:
+-- left, top, right and bottom of `outer`, then of `inner`.
+abbrev pub inside : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → Bool
+inside ol ot orr ob il it ir ib =
+    ◌&&◌ (leb_ℤ ol il)
+  (◌&&◌ (leb_ℤ ot it)
+  (◌&&◌ (leb_ℤ ir orr)
+  (◌&&◌ (leb_ℤ ib ob)
+  (◌&&◌ (leb_ℤ il ir) (leb_ℤ it ib)))))
+
+abbrev pub minZ : ℤ → ℤ → ℤ
+minZ a b = cond (ltb_ℤ b a) b a
+
+abbrev pub maxZ : ℤ → ℤ → ℤ
+maxZ a b = cond (ltb_ℤ a b) b a
+
+-- Lean's `Int` division by a positive divisor rounds down (floor). `/ℤ` rounds
+-- toward zero, so a negative dividend is shifted by `divisor - 1` first.
+abbrev pub floor1000 : ℤ → ℤ
+floor1000 value = (value -ℤ cond (ltb_ℤ value (pos 0)) (pos 999) (pos 0)) /ℤ pos 1000
+
+abbrev pub glyphBox : types.Run → types.Glyph → types.Box → types.Box
+glyphBox r g b = record {
+    left = r.x +ℤ g.x +ℤ floor1000 (b.left *ℤ r.size) -ℤ pos 2;
+    top = r.y +ℤ g.y +ℤ floor1000 (b.top *ℤ r.size) -ℤ pos 2;
+    right = r.x +ℤ g.x -ℤ floor1000 ((pos 0 -ℤ b.right) *ℤ r.size) +ℤ pos 2;
+    bottom = r.y +ℤ g.y -ℤ floor1000 ((pos 0 -ℤ b.bottom) *ℤ r.size) +ℤ pos 2;
+}
+
+abbrev pub glyphFits : types.Box → types.Run → types.Glyph → Type 0
+glyphFits region r g =
+    elim g.units
+      [ none ↦ ⊤
+      | some b ↦
+          let gb = glyphBox r g b in
+          inside region.left region.top region.right region.bottom gb.left gb.top gb.right gb.bottom ≡ true ]
+
+abbrev pub clusterChain : List types.Glyph → Type 0
+clusterChain gs =
+    (i : ℕ) → i + 1 < length gs →
+      elim (get_elem? gs i)
+        [ none ↦ ⊥
+        | some a ↦ elim (get_elem? gs (i + 1))
+            [ none ↦ ⊥
+            | some b ↦ ((a.first ≡ b.first) × (a.last ≡ b.last)) ⊎ (a.last ≡ b.first) ] ]
+
+abbrev pub allBytesLt256 : List ℕ → Type 0
+allBytesLt256 bs =
+    (k : ℕ) → k < length bs → elim (get_elem? bs k) [ none ↦ ⊥ | some b ↦ b < 256 ]
+
+abbrev pub runGlyphsValid : types.Box → types.Run → Type 0
+runGlyphsValid region r =
+    (j : ℕ) → j < length r.glyphs →
+      elim (get_elem? r.glyphs j)
+        [ none ↦ ⊥
+        | some g ↦ (0 < g.id) × (g.first < g.last) × (g.last ≤ length r.bytes) × glyphFits region r g ]
+
+abbrev pub runValid : types.Box → types.Run → Type 0
+runValid region r =
+    (r.face < 3)
+  × (pos 32768 ≤ℤ r.size)
+  × (r.size ≤ℤ pos 147456)
+  × (pos 0 ≤ℤ r.advance)
+  × (region.left ≤ℤ r.x)
+  × (r.x +ℤ r.advance ≤ℤ region.right)
+  × (0 < length r.bytes)
+  × (0 < length r.glyphs)
+  × (elim (get_elem? r.glyphs 0) [ none ↦ ⊥ | some g ↦ g.first ≡ 0 ])
+  × (elim (get_elem? r.glyphs (length r.glyphs - 1)) [ none ↦ ⊥ | some g ↦ g.last ≡ length r.bytes ])
+  × clusterChain r.glyphs
+  × allBytesLt256 r.bytes
+  × runGlyphsValid region r
+
+abbrev pub runsValid : types.Box → List types.Run → Type 0
+runsValid region rs =
+    (i : ℕ) → i < length rs →
+      elim (get_elem? rs i) [ none ↦ ⊥ | some r ↦ runValid region r ]
+
+abbrev pub linkedRuns : List types.Run → Type 0
+linkedRuns rs =
+    (i : ℕ) → i + 1 < length rs →
+      elim (get_elem? rs i)
+        [ none ↦ ⊥
+        | some a ↦ elim (get_elem? rs (i + 1))
+            [ none ↦ ⊥
+            | some b ↦ (b.x ≡ a.x +ℤ a.advance) × (b.y ≡ a.y) ] ]
+
+abbrev pub AllRunsY : List types.Run → ℤ → Type 0
+AllRunsY rs baseline =
+    (i : ℕ) → i < length rs →
+      elim (get_elem? rs i) [ none ↦ ⊥ | some r ↦ r.y ≡ baseline ]
+
+abbrev pub lineValid : types.Box → types.Line → Type 0
+lineValid region l =
+    (0 < length l.runs)
+  × (elim (get_elem? l.runs 0) [ none ↦ ⊥ | some r ↦ r.x ≡ l.origin ])
+  × AllRunsY l.runs l.baseline
+  × linkedRuns l.runs
+  × runsValid region l.runs
+
+abbrev pub glyphTopStep : types.Run → ℤ → types.Glyph → ℤ
+glyphTopStep r acc g =
+    elim g.units [ none ↦ acc | some b ↦ minZ acc (glyphBox r g b).top ]
+
+abbrev pub glyphBottomStep : types.Run → ℤ → types.Glyph → ℤ
+glyphBottomStep r acc g =
+    elim g.units [ none ↦ acc | some b ↦ maxZ acc (glyphBox r g b).bottom ]
+
+abbrev pub foldGlyphTop : types.Run → ℤ → List types.Glyph → ℤ
+foldGlyphTop r acc [] = acc
+foldGlyphTop r acc (g ∷ gs) = foldGlyphTop r (glyphTopStep r acc g) gs
+
+abbrev pub foldGlyphBottom : types.Run → ℤ → List types.Glyph → ℤ
+foldGlyphBottom r acc [] = acc
+foldGlyphBottom r acc (g ∷ gs) = foldGlyphBottom r (glyphBottomStep r acc g) gs
+
+abbrev pub runsTop : List types.Run → ℤ → ℤ
+runsTop [] acc = acc
+runsTop (r ∷ rs) acc = runsTop rs (foldGlyphTop r acc r.glyphs)
+
+abbrev pub runsBottom : List types.Run → ℤ → ℤ
+runsBottom [] acc = acc
+runsBottom (r ∷ rs) acc = runsBottom rs (foldGlyphBottom r acc r.glyphs)
+
+abbrev pub linesSeparated : List types.Line → Type 0
+linesSeparated ls =
+    (i : ℕ) → i + 1 < length ls →
+      elim (get_elem? ls i)
+        [ none ↦ ⊥
+        | some a ↦ elim (get_elem? ls (i + 1))
+            [ none ↦ ⊥
+            | some b ↦ runsBottom a.runs a.baseline ≤ℤ runsTop b.runs b.baseline ] ]
+
+abbrev pub Within : ℤ → ℤ → ℤ → Type 0
+Within x lo hi = (lo ≤ℤ x) × (x ≤ℤ hi)
+
+abbrev pub BoxOk : types.Box → Type 0
+BoxOk b =
+    Within b.left (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within b.top (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within b.right (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within b.bottom (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+
+-- The outline box a glyph carries, when it has one: its four bounds and the
+-- scaled products the ink-box arithmetic forms. Written with `elim` over the
+-- `Option` so the fact computes on a matched `some b`.
+abbrev pub GlyphUnitsOk : types.Run → types.Box → Type 0
+GlyphUnitsOk r b =
+      Within (b.left *ℤ r.size) (pos 0 -ℤ pos 2000000000) (pos 2000000000)
+    × Within (b.top *ℤ r.size) (pos 0 -ℤ pos 2000000000) (pos 2000000000)
+    × Within b.right (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+    × Within b.bottom (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+
+abbrev pub UnitsOk : types.Run → Option types.Box → Type 0
+UnitsOk r u = elim u [ none ↦ ⊤ | some b ↦ (BoxOk b × GlyphUnitsOk r b) ]
+
+abbrev pub GlyphOk : types.Run → types.Glyph → Type 0
+GlyphOk r g =
+    Within g.x (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within g.y (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × UnitsOk r g.units
+
+abbrev pub RunGlyphsOk : types.Run → Type 0
+RunGlyphsOk r =
+    (j : ℕ) (g : types.Glyph) → j < length r.glyphs →
+      get_elem? r.glyphs j ≡ some g → GlyphOk r g
+
+abbrev pub RunOk : types.Run → Type 0
+RunOk r =
+    Within r.x (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within r.y (pos 0 -ℤ pos 1000000000) (pos 1000000000)
+  × Within r.advance (pos 0) (pos 1000000000)
+  × Within r.size (pos 0) (pos 147456)
+  × (length r.bytes < 4294967296)
+  × RunGlyphsOk r
+
+abbrev pub RunsOk : List types.Run → Type 0
+RunsOk rs =
+    ((i : ℕ) (x : types.Run) → i < length rs → get_elem? rs i ≡ some x → RunOk x)
+
+abbrev pub LineOk : types.Line → Type 0
+LineOk l = RunsOk l.runs
+
+abbrev pub LinesOk : List types.Line → Type 0
+LinesOk ls =
+    ((i : ℕ) (l : types.Line) → i < length ls → get_elem? ls i ≡ some l → LineOk l)
+
+-- `ResumeVerify.profileValid`, as a Bool over `types.Profile`.
+
+abbrev pub inBounds : ℤ → ℤ → ℤ → Bool
+inBounds x lo hi = ◌&&◌ (leb_ℤ lo x) (leb_ℤ x hi)
+
+abbrev pub optionInBounds : Option ℤ → Bool
+optionInBounds o = elim o [ none ↦ true | some x ↦ inBounds x (pos 0) (pos 589824) ]
+
+abbrev pub profilePages : types.Profile → Bool
+profilePages p =
+    ◌&&◌ (inBounds p.width (pos 589824) (pos 5898240)) (◌&&◌ (inBounds p.height (pos 589824) (pos 5898240)) (◌&&◌ (leb_ℤ (pos 147456) p.margin) (◌&&◌ (ltb_ℤ (p.margin *ℤ pos 2) p.width) (◌&&◌ (ltb_ℤ (p.vertical_margin *ℤ pos 2 +ℤ p.header_height) p.height) (◌&&◌ (ltb_ℤ (pos 0) (pos p.max_pages)) (leb_ℤ (pos p.max_pages) (pos 20)))))))
+
+abbrev pub profileSizes : types.Profile → Bool
+profileSizes p =
+    ◌&&◌ (leb_ℤ (pos 40960) p.body_size) (◌&&◌ (leb_ℤ p.body_size (pos 98304)) (◌&&◌ (leb_ℤ p.body_size p.heading_size) (◌&&◌ (leb_ℤ p.heading_size (pos 147456)) (◌&&◌ (leb_ℤ p.body_size p.leading) (◌&&◌ (leb_ℤ p.leading (pos 196608)) (◌&&◌ (leb_ℤ p.body_size p.header_leading) (◌&&◌ (leb_ℤ p.header_leading (pos 196608)) (inBounds p.marker_width (pos 4096) (pos 32768)))))))))
+
+abbrev pub profileGaps : types.Profile → Bool
+profileGaps p =
+    ◌&&◌ (inBounds p.block_gap (pos 0) (pos 589824)) (◌&&◌ (inBounds p.section_gap (pos 0) (pos 589824)) (◌&&◌ (inBounds p.row_gap (pos 0) (pos 589824)) (◌&&◌ (inBounds p.header_height (pos 0) (pos 589824)) (◌&&◌ (inBounds p.indent (pos 0) (pos 589824)) (◌&&◌ (inBounds p.marker_width (pos 0) (pos 589824)) (◌&&◌ (inBounds p.marker_gap (pos 0) (pos 589824)) (inBounds p.label_gap (pos 0) (pos 589824))))))))
+
+abbrev pub profileOptions : types.Profile → Bool
+profileOptions p =
+    ◌&&◌ (inBounds p.vertical_margin (pos 147456) (pos 589824)) (◌&&◌ (optionInBounds p.line_ascent) (◌&&◌ (optionInBounds p.line_descent) (◌&&◌ (optionInBounds p.header_rule) (◌&&◌ (inBounds p.header_baseline (pos 0) (pos 589824)) (◌&&◌ (inBounds p.paragraph_gap (pos 0) (pos 589824)) (inBounds p.section_tail (pos 0) (pos 589824)))))))
+
+abbrev pub profileInsets : types.Profile → Bool
+profileInsets p =
+    ◌&&◌ (inBounds p.left_inset (pos 0) (pos 589824)) (◌&&◌ (inBounds p.right_inset (pos 0) (pos 589824)) (◌&&◌ (inBounds p.rule_offset (pos 0) (pos 589824)) (◌&&◌ (inBounds p.rule_thickness (pos 0) (pos 589824)) (◌&&◌ (inBounds p.header_rule_thickness (pos 0) (pos 589824)) (ltb_ℤ (p.margin +ℤ p.left_inset) (p.width -ℤ p.margin -ℤ p.right_inset))))))
+
+abbrev pub profileValid : types.Profile → Bool
+profileValid p =
+    ◌&&◌ (profilePages p) (◌&&◌ (profileSizes p) (◌&&◌ (profileGaps p) (◌&&◌ (profileOptions p) (profileInsets p))))
+
+-- ---- Coverage: the source bytes of runs and of the block body.
+
+abbrev pub sourceOfByte : types.Run → ℕ → types.SourceByte
+sourceOfByte r b = record { byte = b; face = r.face; small = r.small; small_caps = r.small_caps }
+
+abbrev pub source : types.Run → List types.SourceByte
+source r = map (sourceOfByte r) r.bytes
+
+abbrev pub sources : List types.Run → List types.SourceByte
+sources [] = []
+sources (r ∷ rs) = source r ++ sources rs
+
+-- ---- Coverage: lineSourceValid and coverage (mirroring Coverage.lean).
+
+abbrev pub lineSourceValid : List types.SourceByte → types.Line → Type 0
+lineSourceValid body l =
+    (l.first < l.last)
+  × (l.last ≤ length body)
+  × (sources l.runs ≡ take (l.last - l.first) (drop l.first body))
+
+abbrev pub AllLinesSource : List types.SourceByte → List types.Line → Type 0
+AllLinesSource body ls =
+    (i : ℕ) → i < length ls →
+      elim (get_elem? ls i) [ none ↦ ⊥ | some l ↦ lineSourceValid body l ]
+
+abbrev pub AllLineBreaks : List types.SourceByte → List types.Line → Type 0
+AllLineBreaks body ls =
+    (i : ℕ) → i + 1 < length ls →
+      elim (get_elem? ls i)
+        [ none ↦ ⊥
+        | some a ↦ elim (get_elem? ls (i + 1))
+            [ none ↦ ⊥
+            | some b ↦
+                (b.first ≡ a.last + 1)
+                × (elim (get_elem? body a.last) [ none ↦ ⊥ | some s ↦ s.byte ≡ 32 ]) ] ]
+
+abbrev pub HasLineEnd : List types.Line → ℕ → Type 0
+HasLineEnd ls p =
+    (k : ℕ) × (k < length ls) × (elim (get_elem? ls k) [ none ↦ ⊥ | some l ↦ l.last ≡ p ])
+
+abbrev pub RequiredBreaksOk : ℕ → List types.Line → List ℕ → Type 0
+RequiredBreaksOk bodyLen ls req =
+    (i : ℕ) → i < length req →
+      elim (get_elem? req i) [ none ↦ ⊥ | some p ↦ HasLineEnd ls p × (p < bodyLen) ]
+
+abbrev pub coverageBounds : types.Block → Type 0
+coverageBounds b =
+    (0 < length b.spec.body)
+  × (0 < length b.lines)
+  × (elim (get_elem? b.lines 0) [ none ↦ ⊥ | some l ↦ l.first ≡ 0 ])
+  × (elim (get_elem? b.lines (length b.lines - 1)) [ none ↦ ⊥ | some l ↦ l.last ≡ length b.spec.body ])
+
+abbrev pub coverage : types.Block → Type 0
+coverage b =
+    coverageBounds b
+  × AllLinesSource b.spec.body b.lines
+  × AllLineBreaks b.spec.body b.lines
+  × RequiredBreaksOk (length b.spec.body) b.lines b.spec.required_breaks
+  × (sources b.label_runs ≡ b.spec.label)
+  × (sources b.right ≡ b.spec.right)
+
+-- ---- Policy: blockValid, headerValid, pageGroupsValid, sequenceValid, ValidLayout.
+
+abbrev pub BlockOk : types.Block → Type 0
+BlockOk b =
+    LinesOk b.lines
+  × RunsOk b.label_runs
+  × RunsOk b.right
+
+abbrev pub HeaderLineOk : types.HeaderLine → Type 0
+HeaderLineOk h = RunsOk h.runs
+
+abbrev pub mkBox : ℤ → ℤ → ℤ → ℤ → types.Box
+mkBox l t r b = record { left = l; top = t; right = r; bottom = b }
+
+abbrev pub HeaderLinesOk : List types.HeaderLine → Type 0
+HeaderLinesOk hs =
+    (i : ℕ) (h : types.HeaderLine) → i < length hs → get_elem? hs i ≡ some h → HeaderLineOk h
+
+abbrev pub BlocksOk : List types.Block → Type 0
+BlocksOk bs =
+    (i : ℕ) (b : types.Block) → i < length bs → get_elem? bs i ≡ some b → BlockOk b
+
+abbrev pub InputOk : types.Input → Type 0
+InputOk d =
+    BlocksOk d.blocks
+  × HeaderLinesOk d.header
+
+abbrev pub optOr : Option ℤ → ℤ → ℤ
+optOr o d = elim o [ none ↦ d | some x ↦ x ]
+
+abbrev pub advance : List types.Run → ℤ
+advance [] = pos 0
+advance (r ∷ rs) = r.advance +ℤ advance rs
+
+abbrev pub bodyTop : types.Profile → Bool → ℕ → ℤ
+bodyTop p hasHeader page =
+    p.vertical_margin
+    +ℤ cond (◌&&◌ hasHeader (◌||◌ (elim page [ zero ↦ true | suc _ ↦ false ]) p.repeat_header))
+            p.header_height (pos 0)
+
+abbrev pub blockSize : types.Profile → types.Block → ℤ
+blockSize p b = cond (elim b.spec.kind [ zero ↦ true | suc _ ↦ false ]) p.heading_size p.body_size
+
+abbrev pub eqNat : ℕ → ℕ → Bool
+eqNat = eqb
+
+abbrev pub isKind : types.Block → ℕ → Bool
+isKind b k = eqNat b.spec.kind k
+
+abbrev pub textOrigin : types.Profile → types.Block → ℤ
+textOrigin p b =
+    p.margin
+    +ℤ cond (isKind b 0) (p.left_inset +ℤ pos 2) p.indent
+    +ℤ cond (isKind b 4) (p.marker_width +ℤ p.marker_gap) (pos 0)
+
+abbrev pub bodyOrigin : types.Profile → types.Block → ℤ
+bodyOrigin p b =
+    textOrigin p b
+    +ℤ advance b.label_runs
+    +ℤ cond (elim b.label_runs [ [] ↦ true | _ ∷ _ ↦ false ]) (pos 0) p.label_gap
+
+abbrev pub firstBaseline : types.Profile → types.Block → ℤ
+firstBaseline p b =
+    b.region.top
+    +ℤ optOr p.line_ascent (blockSize p b)
+    +ℤ cond (isKind b 0) p.section_gap (pos 0)
+    +ℤ cond b.spec.paragraph_before p.paragraph_gap (pos 0)
+
+abbrev pub markerBox : types.Profile → types.Block → types.Box
+markerBox p b =
+    let x = p.margin +ℤ p.indent in
+    let mid = firstBaseline p b -ℤ blockSize p b /ℤ pos 3 in
+    let half = p.marker_width /ℤ pos 2 in
+    record { left = x; top = mid -ℤ half; right = x +ℤ p.marker_width; bottom = mid +ℤ half }
+
+abbrev pub ruleBox : types.Profile → types.Block → types.Box
+ruleBox p b =
+    let y = firstBaseline p b +ℤ p.rule_offset in
+    record { left = p.margin +ℤ p.left_inset; top = y; right = p.width -ℤ p.margin -ℤ p.right_inset; bottom = y +ℤ p.rule_thickness }
+
+abbrev pub glyphLeftStep : types.Run → ℤ → types.Glyph → ℤ
+glyphLeftStep r acc g =
+    elim g.units [ none ↦ acc | some b ↦ minZ acc (glyphBox r g b).left ]
+
+abbrev pub glyphRightStep : types.Run → ℤ → types.Glyph → ℤ
+glyphRightStep r acc g =
+    elim g.units [ none ↦ acc | some b ↦ maxZ acc (glyphBox r g b).right ]
+
+abbrev pub foldGlyphLeft : types.Run → ℤ → List types.Glyph → ℤ
+foldGlyphLeft r acc [] = acc
+foldGlyphLeft r acc (g ∷ gs) = foldGlyphLeft r (glyphLeftStep r acc g) gs
+
+abbrev pub foldGlyphRight : types.Run → ℤ → List types.Glyph → ℤ
+foldGlyphRight r acc [] = acc
+foldGlyphRight r acc (g ∷ gs) = foldGlyphRight r (glyphRightStep r acc g) gs
+
+abbrev pub runLeft : types.Run → ℤ
+runLeft r = foldGlyphLeft r r.x r.glyphs
+
+abbrev pub runRight : types.Run → ℤ
+runRight r = foldGlyphRight r (r.x +ℤ r.advance) r.glyphs
+
+abbrev pub markerClear : types.Profile → types.Block → types.Run → types.Glyph → Type 0
+markerClear p b r g =
+    elim g.units [ none ↦ ⊤ | some box ↦ (markerBox p b).right ≤ℤ (glyphBox r g box).left ]
+
+abbrev pub blockHeaderValid : types.Profile → Bool → ℕ → types.Block → Type 0
+blockHeaderValid p hasHeader pages b =
+    ((b.spec.kind ≡ 0) → b.spec.keep_next ≡ true)
+  × ((b.spec.kind ≡ 4) → b.spec.max_lines ≤ 2)
+  × (pos 0 ≤ℤ b.spec.space_after)
+  × (b.spec.space_after ≤ℤ pos 589824)
+  × linesSeparated b.lines
+  × (b.spec.kind < 5)
+  × (b.id ≡ b.spec.id)
+  × (b.page < pages)
+
+abbrev pub blockGeometryValid : types.Profile → Bool → types.Block → Type 0
+blockGeometryValid p hasHeader b =
+    (b.region.left ≡ p.margin)
+  × (b.region.right ≡ p.width -ℤ p.margin)
+  × (bodyTop p hasHeader b.page ≤ℤ b.region.top)
+  × (b.region.bottom ≤ℤ p.height -ℤ p.vertical_margin)
+  × coverage b
+  × (b.spec.min_lines ≤ length b.lines)
+  × (length b.lines ≤ b.spec.max_lines)
+  × (0 < length b.lines)
+  × (b.spec.max_lines ≤ 8)
+
+abbrev pub blockLinesPolicy : types.Profile → types.Block → Type 0
+blockLinesPolicy p b =
+    (i : ℕ) → i < length b.lines →
+      elim (get_elem? b.lines i)
+        [ none ↦ ⊥
+        | some l ↦
+            lineValid b.region l
+          × (l.origin ≡ bodyOrigin p b)
+          × (l.baseline ≡ firstBaseline p b +ℤ pos i *ℤ p.leading)
+          × ((j : ℕ) → j < length l.runs →
+              elim (get_elem? l.runs j)
+                [ none ↦ ⊥
+                | some r ↦ r.size ≡ cond r.small (pos 32768) (blockSize p b) ]) ]
+
+abbrev pub runsSizeAndY : List types.Run → ℤ → ℤ → Type 0
+runsSizeAndY rs y size =
+    (i : ℕ) → i < length rs →
+      elim (get_elem? rs i)
+        [ none ↦ ⊥
+        | some r ↦ (r.y ≡ y) × (r.size ≡ cond r.small (pos 32768) size) ]
+
+abbrev pub blockLabelRightValid : types.Profile → types.Block → Type 0
+blockLabelRightValid p b =
+    runsValid b.region b.label_runs
+  × linkedRuns b.label_runs
+  × runsSizeAndY b.label_runs (firstBaseline p b) (blockSize p b)
+  × ((0 < length b.label_runs) → elim (get_elem? b.label_runs 0) [ none ↦ ⊥ | some r ↦ r.x ≡ textOrigin p b ])
+  × runsValid b.region b.right
+  × linkedRuns b.right
+  × runsSizeAndY b.right (firstBaseline p b) (blockSize p b)
+
+abbrev pub blockKindRules : types.Block → Type 0
+blockKindRules b =
+    ((isKind b 1 ≡ false) → b.right ≡ [])
+  × ((isKind b 4 ≡ false) → b.label_runs ≡ [])
+  × ((◌||◌ (isKind b 0) (◌||◌ (isKind b 1) (isKind b 2)) ≡ true) → length b.lines ≡ 1)
+
+abbrev pub blockRowGapValid : types.Profile → types.Block → Type 0
+blockRowGapValid p b =
+    (i : ℕ) → i < length b.lines →
+      elim (get_elem? b.lines i)
+        [ none ↦ ⊥
+        | some l ↦
+            (j : ℕ) → j < length l.runs →
+              elim (get_elem? l.runs j)
+                [ none ↦ ⊥
+                | some a ↦
+                    (k : ℕ) → k < length b.right →
+                      elim (get_elem? b.right k)
+                        [ none ↦ ⊥
+                        | some r ↦ runRight a +ℤ p.row_gap ≤ℤ runLeft r ] ] ]
+
+abbrev pub runsMarkerClear : types.Profile → types.Block → List types.Run → Type 0
+runsMarkerClear p b rs =
+    (i : ℕ) → i < length rs →
+      elim (get_elem? rs i)
+        [ none ↦ ⊥
+        | some r ↦
+            (j : ℕ) → j < length r.glyphs →
+              elim (get_elem? r.glyphs j) [ none ↦ ⊥ | some g ↦ markerClear p b r g ] ]
+
+abbrev pub blockMarkersClear : types.Profile → types.Block → Type 0
+blockMarkersClear p b =
+    (b.spec.kind ≡ 4) →
+      runsMarkerClear p b b.label_runs
+    × ((i : ℕ) → i < length b.lines →
+        elim (get_elem? b.lines i) [ none ↦ ⊥ | some l ↦ runsMarkerClear p b l.runs ])
+
+abbrev pub boxesInside : types.Box → List types.Box → Type 0
+boxesInside region bs =
+    (i : ℕ) → i < length bs →
+      elim (get_elem? bs i)
+        [ none ↦ ⊥
+        | some bx ↦ inside region.left region.top region.right region.bottom bx.left bx.top bx.right bx.bottom ≡ true ]
+
+abbrev pub expectedBottom : types.Profile → types.Block → ℤ
+expectedBottom p b =
+    firstBaseline p b
+    +ℤ pos (length b.lines - 1) *ℤ p.leading
+    +ℤ optOr p.line_descent (maxZ (p.leading -ℤ blockSize p b) (pos 12288))
+    +ℤ p.block_gap
+    +ℤ cond (isKind b 0) p.section_tail (pos 0)
+    +ℤ b.spec.space_after
+
+abbrev pub blockBoxesValid : types.Profile → types.Block → Type 0
+blockBoxesValid p b =
+    (b.markers ≡ cond (isKind b 4) [ markerBox p b ] [])
+  × (b.rules ≡ cond (isKind b 0) [ ruleBox p b ] [])
+  × boxesInside b.region b.markers
+  × boxesInside b.region b.rules
+  × (b.region.bottom ≡ expectedBottom p b)
+
+abbrev pub blockValid : types.Profile → Bool → ℕ → types.Block → Type 0
+blockValid p hasHeader pages b =
+    blockHeaderValid p hasHeader pages b
+  × blockGeometryValid p hasHeader b
+  × blockLinesPolicy p b
+  × blockLabelRightValid p b
+  × blockKindRules b
+  × blockRowGapValid p b
+  × blockMarkersClear p b
+  × blockBoxesValid p b
+
+abbrev pub headerRegion : types.Profile → ℕ → types.Box
+headerRegion p cell =
+    let left = p.margin +ℤ p.left_inset in
+    let right = p.width -ℤ p.margin -ℤ p.right_inset in
+    let w = right -ℤ left in
+    let c0 = eqNat cell 0 in
+    let c1 = eqNat cell 1 in
+    let lo = cond c0 left (cond c1 (left +ℤ (w *ℤ pos 23) /ℤ pos 100) (left +ℤ (w *ℤ pos 77) /ℤ pos 100)) in
+    let hi = cond c0 (left +ℤ (w *ℤ pos 23) /ℤ pos 100) (cond c1 (left +ℤ (w *ℤ pos 77) /ℤ pos 100) right) in
+    record { left = lo; top = p.vertical_margin; right = hi; bottom = p.vertical_margin +ℤ p.header_height }
+
+abbrev pub headerRules : types.Profile → types.HeaderLine → List types.Box
+headerRules p h =
+    cond (◌&&◌ (elim h.cell [ zero ↦ true | suc _ ↦ false ]) (elim h.line [ zero ↦ true | suc _ ↦ false ]))
+      (elim p.header_rule
+        [ none ↦ []
+        | some y ↦
+            let half = p.header_rule_thickness /ℤ pos 2 in
+            [ record { left = p.margin +ℤ p.left_inset; top = y -ℤ half; right = p.width -ℤ p.margin -ℤ p.right_inset; bottom = y -ℤ half +ℤ p.header_rule_thickness } ] ])
+      []
+
+abbrev pub headerBox : types.Profile → types.Box
+headerBox p =
+    record { left = p.margin; top = p.vertical_margin; right = p.width -ℤ p.margin; bottom = p.vertical_margin +ℤ p.header_height }
+
+abbrev pub headerRunSize : types.Profile → types.HeaderLine → ℤ
+headerRunSize p h =
+    cond (◌&&◌ (elim h.cell [ zero ↦ false | suc m ↦ elim m [ zero ↦ true | suc _ ↦ false ] ])
+               (elim h.line [ zero ↦ true | suc _ ↦ false ]))
+      (p.heading_size +ℤ pos 16384)
+      p.body_size
+
+abbrev pub headerHeadX : types.HeaderLine → ℤ
+headerHeadX h =
+    let c0 = eqNat h.cell 0 in
+    let c1 = eqNat h.cell 1 in
+    let adv = advance h.runs in
+    cond c0 (h.region.left +ℤ pos 2)
+      (cond c1 ((h.region.left +ℤ h.region.right -ℤ adv) /ℤ pos 2)
+               (h.region.right -ℤ adv -ℤ pos 2))
+
+abbrev pub headerValid : types.Profile → ℕ → List types.HeaderSpec → types.HeaderLine → Type 0
+headerValid p pages hspecs h =
+    (h.page < pages)
+  × ((h.page ≡ 0) ⊎ (p.repeat_header ≡ true))
+  × (h.cell < 3)
+  × (h.line < 3)
+  × (elim (get_elem? hspecs h.spec_index)
+      [ none ↦ ⊥
+      | some s ↦ (s.cell ≡ h.cell) × (s.line ≡ h.line) × (s.source ≡ sources h.runs) ])
+  × (0 < length h.runs)
+  × runsValid h.region h.runs
+  × linkedRuns h.runs
+  × (h.region ≡ headerRegion p h.cell)
+  × (h.rules ≡ headerRules p h)
+  × boxesInside (headerBox p) h.rules
+  × runsSizeAndY h.runs (p.header_baseline +ℤ pos h.line *ℤ p.header_leading) (headerRunSize p h)
+  × (elim (get_elem? h.runs 0) [ none ↦ ⊥ | some r ↦ r.x ≡ headerHeadX h ])
+
+abbrev pub pageGroupsContiguous : List types.Block → Type 0
+pageGroupsContiguous bs =
+    (i : ℕ) → (j : ℕ) → (k : ℕ) → i < j → j < k → k < length bs →
+      elim (get_elem? bs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? bs j) [ none ↦ ⊥ | some mid ↦
+          elim (get_elem? bs k) [ none ↦ ⊥ | some b ↦
+            (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) →
+              mid.spec.page_group ≡ a.spec.page_group ] ] ]
+
+abbrev pub pageGroupsSamePage : List types.Block → Type 0
+pageGroupsSamePage bs =
+    (i : ℕ) → (j : ℕ) → i < length bs → j < length bs →
+      elim (get_elem? bs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? bs j) [ none ↦ ⊥ | some b ↦
+          (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) →
+            a.page ≡ b.page ] ]
+
+abbrev pub pageGroupsValid : List types.Block → Type 0
+pageGroupsValid bs = pageGroupsContiguous bs × pageGroupsSamePage bs
+
+abbrev pub blocksMatchExpected : List types.Block → List types.Spec → Type 0
+blocksMatchExpected bs es =
+    (length bs ≡ length es)
+  × ((i : ℕ) → i < length bs →
+      elim (get_elem? bs i) [ none ↦ ⊥ | some b ↦
+        elim (get_elem? es i) [ none ↦ ⊥ | some e ↦ b.spec ≡ e ] ])
+
+abbrev pub expectedIdsDistinct : List types.Spec → Type 0
+expectedIdsDistinct es =
+    (i : ℕ) → (j : ℕ) → i < j → j < length es →
+      elim (get_elem? es i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? es j) [ none ↦ ⊥ | some b ↦ a.id ≡ b.id → ⊥ ] ]
+
+abbrev pub blockPairsValid : List types.Block → Type 0
+blockPairsValid bs =
+    (i : ℕ) → i + 1 < length bs →
+      elim (get_elem? bs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? bs (i + 1)) [ none ↦ ⊥ | some b ↦
+            (a.page ≤ b.page)
+          × (b.page ≤ a.page + 1)
+          × ((a.page ≡ b.page) → a.region.bottom ≤ℤ b.region.top)
+          × ((a.spec.keep_next ≡ true) → a.page ≡ b.page) ] ]
+
+abbrev pub headerPairsValid : types.Profile → List types.HeaderLine → Type 0
+headerPairsValid p hs =
+    (i : ℕ) → i + 1 < length hs →
+      elim (get_elem? hs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? hs (i + 1)) [ none ↦ ⊥ | some b ↦
+            ((a.page ≡ b.page) → (a.cell ≡ b.cell) →
+              runsBottom a.runs p.vertical_margin ≤ℤ runsTop b.runs p.height) ] ]
+
+abbrev pub headerKeysDistinct : List types.HeaderLine → Type 0
+headerKeysDistinct hs =
+    (i : ℕ) → (j : ℕ) → i < j → j < length hs →
+      elim (get_elem? hs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? hs j) [ none ↦ ⊥ | some b ↦
+          (a.page ≡ b.page) → (a.spec_index ≡ b.spec_index) → ⊥ ] ]
+
+abbrev pub headerSpecsDistinct : List types.HeaderSpec → Type 0
+headerSpecsDistinct hs =
+    (i : ℕ) → (j : ℕ) → i < j → j < length hs →
+      elim (get_elem? hs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? hs j) [ none ↦ ⊥ | some b ↦
+          (a.cell ≡ b.cell) → (a.line ≡ b.line) → ⊥ ] ]
+
+abbrev pub headerSpecsValid : List types.HeaderSpec → Type 0
+headerSpecsValid hs =
+    (i : ℕ) → i < length hs →
+      elim (get_elem? hs i) [ none ↦ ⊥ | some s ↦
+        (s.cell < 3) × (s.line < 3) × (0 < length s.source) ]
+
+abbrev pub sequenceValid : types.Input → Type 0
+sequenceValid d =
+    pageGroupsValid d.blocks
+  × (0 < length d.expected)
+  × blocksMatchExpected d.blocks d.expected
+  × expectedIdsDistinct d.expected
+  × (elim (get_elem? d.blocks (length d.blocks - 1)) [ none ↦ ⊥ | some b ↦ b.page ≡ d.pages - 1 ])
+  × (elim (get_elem? d.blocks 0) [ none ↦ ⊥ | some b ↦ b.page ≡ 0 ])
+  × blockPairsValid d.blocks
+  × headerPairsValid d.profile d.header
+  × (elim (get_elem? d.expected (length d.expected - 1)) [ none ↦ ⊥ | some e ↦ e.keep_next ≡ false ])
+  × headerKeysDistinct d.header
+  × (length d.header ≡ length d.header_specs * cond d.profile.repeat_header d.pages 1)
+  × headerSpecsDistinct d.header_specs
+  × headerSpecsValid d.header_specs
+
+abbrev pub allBlocksValid : types.Input → Type 0
+allBlocksValid d =
+    (i : ℕ) → i < length d.blocks →
+      elim (get_elem? d.blocks i)
+        [ none ↦ ⊥
+        | some b ↦ blockValid d.profile (elim d.header_specs [ [] ↦ false | _ ∷ _ ↦ true ]) d.pages b ]
+
+abbrev pub allHeaderValid : types.Input → Type 0
+allHeaderValid d =
+    (i : ℕ) → i < length d.header →
+      elim (get_elem? d.header i)
+        [ none ↦ ⊥
+        | some h ↦ headerValid d.profile d.pages d.header_specs h ]
+
+abbrev pub ValidLayout : types.Input → Type 0
+ValidLayout d =
+    (profileValid d.profile ≡ true)
+  × (0 < d.pages)
+  × (d.pages ≤ d.profile.max_pages)
+  × sequenceValid d
+  × allBlocksValid d
+  × allHeaderValid d
+
+-- Input ranges the checker's arithmetic relies on (the Lean `runValid`
+-- bounds: sizes 32,768–147,456 units, coordinates within ±10^9, and the
+-- 1000-UPEM outline products within ±2·10^9).
+
+abbrev pub markerClearAt : ℤ → types.Run → types.Glyph → Type 0
+markerClearAt mr r g =
+    elim g.units [ none ↦ ⊤ | some box ↦ mr ≤ℤ (glyphBox r g box).left ]
+
+abbrev pub runsMarkerClearAt : ℤ → List types.Run → Type 0
+runsMarkerClearAt mr rs =
+    (i : ℕ) → i < length rs →
+      elim (get_elem? rs i)
+        [ none ↦ ⊥
+        | some r ↦
+            (j : ℕ) → j < length r.glyphs →
+              elim (get_elem? r.glyphs j) [ none ↦ ⊥ | some g ↦ markerClearAt mr r g ] ]
+
+abbrev pub headerValidPart1 : types.Profile → ℕ → List types.HeaderSpec → types.HeaderLine → Type 0
+headerValidPart1 p pages hspecs h =
+    (h.page < pages)
+  × ((h.page ≡ 0) ⊎ (p.repeat_header ≡ true))
+  × (h.cell < 3)
+  × (h.line < 3)
+  × (elim (get_elem? hspecs h.spec_index)
+      [ none ↦ ⊥
+      | some s ↦ (s.cell ≡ h.cell) × (s.line ≡ h.line) × (s.source ≡ sources h.runs) ])
+  × (0 < length h.runs)
+
+abbrev pub sequenceValidPart1 : types.Input → Type 0
+sequenceValidPart1 d =
+    pageGroupsValid d.blocks
+  × (0 < length d.expected)
+  × blocksMatchExpected d.blocks d.expected
+  × expectedIdsDistinct d.expected
+  × (elim (get_elem? d.blocks (length d.blocks - 1)) [ none ↦ ⊥ | some b ↦ b.page ≡ d.pages - 1 ])
+  × (elim (get_elem? d.blocks 0) [ none ↦ ⊥ | some b ↦ b.page ≡ 0 ])
+
+abbrev pub sequenceValidPart2 : types.Input → Type 0
+sequenceValidPart2 d =
+    blockPairsValid d.blocks
+  × headerPairsValid d.profile d.header
+  × (elim (get_elem? d.expected (length d.expected - 1)) [ none ↦ ⊥ | some e ↦ e.keep_next ≡ false ])
+  × headerKeysDistinct d.header
+  × (length d.header ≡ length d.header_specs * cond d.profile.repeat_header d.pages 1)
+  × headerSpecsDistinct d.header_specs
+  × headerSpecsValid d.header_specs

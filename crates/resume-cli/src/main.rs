@@ -1,0 +1,250 @@
+mod audit;
+mod bundle;
+use anyhow::{ensure, Context, Result};
+use resume_fonts::FontBook;
+use resume_model::*;
+use resume_proof::RattleChecker;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+fn flags(args: &[String]) -> Result<BTreeMap<String, String>> {
+    ensure!(args.len() % 2 == 0, "options require values");
+    let mut out = BTreeMap::new();
+    for pair in args.chunks(2) {
+        ensure!(
+            pair[0].starts_with("--") && out.insert(pair[0].clone(), pair[1].clone()).is_none(),
+            "invalid or duplicate option"
+        );
+    }
+    Ok(out)
+}
+
+fn checker_path(options: &mut BTreeMap<String, String>) -> Result<PathBuf> {
+    match options.remove("--rattle-checker") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => match std::env::var_os("RATTLE_CHECKER") {
+            Some(path) => Ok(PathBuf::from(path)),
+            None => anyhow::bail!(
+                "a proved checker is required: pass --rattle-checker PATH or set RATTLE_CHECKER"
+            ),
+        },
+    }
+}
+
+fn export(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let doc: Document = bundle::read_json(&input)?;
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    let checker = checker_path(&mut options)?;
+    ensure!(options.is_empty(), "unknown export options");
+    let checker = RattleChecker::load(&checker)?;
+    let book = FontBook::bundled()?;
+    let plan = resume_layout::layout(&doc, &p, &book)?;
+    let staging = bundle::stage(&out)?;
+    let result = (|| -> Result<()> {
+        let accepted = checker.certify(&doc, &p, &book, &plan, &staging)?;
+        bundle::write_json(&staging, "document.json", &doc)?;
+        bundle::write_json(&staging, "profile.json", &p)?;
+        bundle::write_json(&staging, "plan.json", &plan)?;
+        std::fs::create_dir(staging.join("fonts"))?;
+        for (face, name) in [
+            (Face::Regular, "regular"),
+            (Face::Bold, "bold"),
+            (Face::Italic, "italic"),
+        ] {
+            std::fs::write(staging.join(format!("fonts/{name}.otf")), book.data(face))?;
+        }
+        std::fs::write(
+            staging.join("fonts/LICENSE.txt"),
+            include_bytes!("../../../assets/fonts/LICENSE.txt"),
+        )?;
+        bundle::write_json(
+            &staging,
+            "fonts.json",
+            &serde_json::json!({
+                "family": "Linux Libertine O",
+                "face_index": 0,
+                "units_per_em": 1000,
+                "faces": ["regular", "bold", "italic"],
+                "sha256": book.hashes(),
+                "shaper": "harfrust 0.14.0",
+                "bounds": "ttf-parser 0.25.1; outward rounded, 2 grid units adapter envelope",
+                "features": "HarfRust defaults; smcp=1 for small_caps spans; no c2sc, fallback, or synthetic caps; static faces"
+            }),
+        )?;
+        std::fs::write(
+            staging.join("Cargo.lock"),
+            include_bytes!("../../../Cargo.lock"),
+        )?;
+        std::fs::write(
+            staging.join("resume.pdf"),
+            resume_pdf::emit(&accepted, &book)?,
+        )?;
+        let audit = audit::audit_pdf(&staging.join("resume.pdf"), &doc, &p, &plan)?;
+        std::fs::write(staging.join("pdf-audit.txt"), audit)?;
+        bundle::write_json(
+            &staging,
+            "manifest.json",
+            &bundle::manifest(&staging, &plan, checker.digest())?,
+        )?;
+        ensure!(
+            !out.exists(),
+            "output appeared during export; bundle not replaced"
+        );
+        std::fs::rename(&staging, &out)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result?;
+    println!(
+        "Exported {} verified page(s): {}",
+        plan.pages,
+        out.join("resume.pdf").display()
+    );
+    Ok(())
+}
+
+fn verify(args: &[String]) -> Result<()> {
+    let dir = Path::new(&args[0]);
+    let mut options = flags(&args[1..])?;
+    let checker = checker_path(&mut options)?;
+    ensure!(options.is_empty(), "unknown verify options");
+    let manifest = bundle::check_manifest(dir)?;
+    let checker = RattleChecker::load(&checker)?;
+    ensure!(
+        checker.digest() == manifest.rattle_checker_digest.as_str(),
+        "Rattle checker digest differs from bundle"
+    );
+    let doc: Document = bundle::read_json(&dir.join("document.json"))?;
+    let p: Profile = bundle::read_json(&dir.join("profile.json"))?;
+    let plan: Plan = bundle::read_json(&dir.join("plan.json"))?;
+    let book = FontBook::bundled()?;
+    ensure!(
+        manifest.revision == plan.revision && manifest.pages == plan.pages,
+        "bundle revision differs from plan"
+    );
+    for (face, name) in [
+        (Face::Regular, "regular"),
+        (Face::Bold, "bold"),
+        (Face::Italic, "italic"),
+    ] {
+        ensure!(
+            std::fs::read(dir.join(format!("fonts/{name}.otf")))? == book.data(face),
+            "font bytes differ from pinned bundle"
+        );
+    }
+    let temporary =
+        std::env::temp_dir().join(format!("rattle-resume-verify-{}", std::process::id()));
+    std::fs::create_dir_all(&temporary).context("create verification temporary directory")?;
+    let result = (|| -> Result<()> {
+        let accepted = checker.certify(&doc, &p, &book, &plan, &temporary)?;
+        ensure!(
+            std::fs::read(dir.join("layout.rr1"))? == std::fs::read(temporary.join("layout.rr1"))?,
+            "RR1 evidence differs from the exact encoding of the bundle"
+        );
+        ensure!(
+            std::fs::read_to_string(dir.join("proof.log"))? == accepted.report(),
+            "Rattle receipt differs from the replayed check"
+        );
+        let replay = match manifest.pdf_encoding {
+            bundle::PdfEncoding::Absolute => resume_pdf::emit_legacy(&accepted, &book)?,
+            bundle::PdfEncoding::Compact => resume_pdf::emit(&accepted, &book)?,
+        };
+        ensure!(
+            replay == std::fs::read(dir.join("resume.pdf"))?,
+            "PDF bytes differ from deterministic accepted-plan replay"
+        );
+        audit::audit_pdf(&dir.join("resume.pdf"), &doc, &p, &plan)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_dir_all(&temporary);
+    result?;
+    println!("Verified bundle: {}", dir.display());
+    Ok(())
+}
+
+fn export_rattle(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let doc: Document = bundle::read_json(&input)?;
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    ensure!(options.is_empty(), "unknown export-rattle options");
+    let book = FontBook::bundled()?;
+    let plan = resume_layout::layout(&doc, &p, &book)?;
+    let bytes = resume_proof::encode_rattle(&doc, &p, &book, &plan)?;
+    std::fs::write(&out, &bytes)?;
+    println!(
+        "Exported RR1 ({} bytes, {} page(s)): {}",
+        bytes.len(),
+        plan.pages,
+        out.display()
+    );
+    Ok(())
+}
+
+fn check(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let rr1 = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let checker = checker_path(&mut options)?;
+    ensure!(options.is_empty(), "unknown check options");
+    let verdict = resume_proof::run_rattle_check(&checker, &rr1)?;
+    println!("checker_verdict={}", if verdict { "true" } else { "false" });
+    if verdict {
+        Ok(())
+    } else {
+        anyhow::bail!("the proved checker rejected the layout")
+    }
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("export") => export(&args[1..]),
+        Some("export-rattle") => export_rattle(&args[1..]),
+        Some("verify") if args.len() >= 2 => verify(&args[1..]),
+        Some("check") => check(&args[1..]),
+        Some("profile") if args.len() == 1 => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&Profile::default()).unwrap()
+            );
+            Ok(())
+        }
+        Some("--help") | Some("help") | None => {
+            println!(
+                "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume export-rattle --input DOC.json --out FILE.rr1 [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume verify BUNDLE --rattle-checker PATH\n\
+                 rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
+                 rattle-resume profile\n\n\
+                 Export requires Poppler (pdfinfo, pdftotext, pdffonts) and a proved Rattle checker executable.\n\
+                 Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
+            );
+            Ok(())
+        }
+        _ => Err(anyhow::anyhow!("unknown command; run rattle-resume --help")),
+    };
+    if let Err(error) = result {
+        eprintln!("error: {error:#}");
+        std::process::exit(1);
+    }
+}

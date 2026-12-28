@@ -1,0 +1,583 @@
+//! The proved program: reads a flat `RR1` document exported by `resume-gen`,
+//! runs the unconditional proved checker `resume_rattle::check_input`, prints
+//! `verdict=true` or `verdict=false`, and exits 0.
+//!
+//! Malformed input or I/O errors exit non-zero with a message on stderr.
+#![targets("x86_64-linux")]
+
+use resume_rattle::{
+    Block, Box, Glyph, HeaderLine, HeaderSpec, Input, Line, Profile, Run, SourceByte, Spec,
+    check_input,
+};
+
+#[derive(Drop)]
+struct Cursor<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+    #[unconfined]
+    fn expect_byte(&mut self, expected: u8) -> Result<(), &'static str> {
+        if self.pos >= self.data.len() {
+            return Err("unexpected EOF");
+        }
+        if self.data[self.pos] != expected {
+            return Err("unexpected byte");
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
+    #[unconfined]
+    fn read_line_bytes(&mut self) -> Result<&'a [u8], &'static str> {
+        let start = self.pos;
+        while self.pos < self.data.len() && self.data[self.pos] != b'\n' {
+            self.pos += 1;
+        }
+        if self.pos >= self.data.len() {
+            return Err("missing newline");
+        }
+        let end = self.pos;
+        self.pos += 1;
+        if end < start {
+            return Err("invalid line bounds");
+        }
+        Ok(&self.data[start..end])
+    }
+
+    #[unconfined]
+    fn expect_header(&mut self) -> Result<(), &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.len() == 3 && line[0] == b'R' && line[1] == b'R' && line[2] == b'1' {
+            Ok(())
+        } else {
+            Err("invalid RR1 magic header")
+        }
+    }
+
+    #[unconfined]
+    fn parse_u64(&mut self) -> Result<u64, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.is_empty() {
+            return Err("empty unsigned integer");
+        }
+        let mut acc: u64 = 0;
+        let mut i = 0;
+        while i < line.len() {
+            let b = line[i];
+            if b < b'0' || b > b'9' {
+                return Err("invalid digit in unsigned integer");
+            }
+            let d = (b - b'0') as u64;
+            acc = acc
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(d))
+                .ok_or("unsigned integer overflow")?;
+            i += 1;
+        }
+        Ok(acc)
+    }
+
+    #[unconfined]
+    fn parse_u32(&mut self) -> Result<u32, &'static str> {
+        let v = self.parse_u64()?;
+        if v > (u32::MAX as u64) {
+            return Err("u32 overflow");
+        }
+        Ok(v as u32)
+    }
+
+    #[unconfined]
+    fn parse_usize(&mut self) -> Result<usize, &'static str> {
+        let v = self.parse_u32()?;
+        Ok(v as usize)
+    }
+
+    #[unconfined]
+    fn parse_u8(&mut self) -> Result<u8, &'static str> {
+        let v = self.parse_u64()?;
+        if v > 255 {
+            return Err("u8 overflow");
+        }
+        Ok(v as u8)
+    }
+
+    #[unconfined]
+    fn parse_i64(&mut self) -> Result<i64, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.is_empty() {
+            return Err("empty signed integer");
+        }
+        let mut i = 0;
+        let neg = if line[0] == b'-' {
+            i = 1;
+            true
+        } else {
+            false
+        };
+        if i >= line.len() {
+            return Err("missing digits after '-'");
+        }
+        let mut acc: u64 = 0;
+        let limit: u64 = if neg {
+            9223372036854775808
+        } else {
+            9223372036854775807
+        };
+        while i < line.len() {
+            let b = line[i];
+            if b < b'0' || b > b'9' {
+                return Err("invalid digit in signed integer");
+            }
+            let d = (b - b'0') as u64;
+            acc = acc
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(d))
+                .ok_or("signed integer overflow")?;
+            if acc > limit {
+                return Err("i64 overflow");
+            }
+            i += 1;
+        }
+        if acc > limit {
+            return Err("i64 overflow");
+        }
+        if neg {
+            if acc == 9223372036854775808 {
+                Ok(i64::MIN)
+            } else {
+                Ok(-(acc as i64))
+            }
+        } else {
+            Ok(acc as i64)
+        }
+    }
+
+    #[unconfined]
+    fn parse_bool(&mut self) -> Result<bool, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.len() == 1 && line[0] == b'0' {
+            Ok(false)
+        } else if line.len() == 1 && line[0] == b'1' {
+            Ok(true)
+        } else {
+            Err("invalid boolean")
+        }
+    }
+
+    #[unconfined]
+    fn parse_bytes(&mut self) -> Result<Vec<u8>, &'static str> {
+        let len = self.parse_usize()?;
+        if self.pos > self.data.len() {
+            return Err("cursor past EOF");
+        }
+        let avail = self.data.len() - self.pos;
+        if len > avail {
+            return Err("byte payload exceeds input length");
+        }
+        let end = self.pos + len;
+        let mut out = Vec::with_capacity(len);
+        let mut i = self.pos;
+        while i < end {
+            out.push(self.data[i]);
+            i += 1;
+        }
+        self.pos = end;
+        self.expect_byte(b'\n')?;
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_string(&mut self) -> Result<String, &'static str> {
+        let bytes = self.parse_bytes()?;
+        String::from_utf8(bytes).map_err(|_| "invalid UTF-8 string")
+    }
+
+    #[unconfined]
+    fn parse_box(&mut self) -> Result<Box, &'static str> {
+        let left = self.parse_i64()?;
+        let top = self.parse_i64()?;
+        let right = self.parse_i64()?;
+        let bottom = self.parse_i64()?;
+        Ok(Box { left, top, right, bottom })
+    }
+
+    #[unconfined]
+    fn parse_opt_i64(&mut self) -> Result<Option<i64>, &'static str> {
+        if self.parse_bool()? {
+            Ok(Some(self.parse_i64()?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[unconfined]
+    fn parse_opt_box(&mut self) -> Result<Option<Box>, &'static str> {
+        if self.parse_bool()? {
+            Ok(Some(self.parse_box()?))
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[unconfined]
+    fn parse_boxes(&mut self) -> Result<Vec<Box>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            out.push(self.parse_box()?);
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_source(&mut self) -> Result<Vec<SourceByte>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            let byte = self.parse_u8()?;
+            let face = self.parse_u32()?;
+            let small = self.parse_bool()?;
+            let small_caps = self.parse_bool()?;
+            out.push(SourceByte { byte, face, small, small_caps });
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_u32s(&mut self) -> Result<Vec<u32>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            out.push(self.parse_u32()?);
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_glyph(&mut self) -> Result<Glyph, &'static str> {
+        let id64 = self.parse_u64()?;
+        if id64 > (u32::MAX as u64) {
+            return Err("glyph id exceeds u32");
+        }
+        let first = self.parse_u32()?;
+        let last = self.parse_u32()?;
+        let x = self.parse_i64()?;
+        let y = self.parse_i64()?;
+        let units = self.parse_opt_box()?;
+        Ok(Glyph {
+            id: id64 as u32,
+            first,
+            last,
+            x,
+            y,
+            units,
+        })
+    }
+
+    #[unconfined]
+    fn parse_run(&mut self) -> Result<Run, &'static str> {
+        let x = self.parse_i64()?;
+        let y = self.parse_i64()?;
+        let face = self.parse_u32()?;
+        let size = self.parse_i64()?;
+        let advance = self.parse_i64()?;
+        let bytes = self.parse_bytes()?;
+        let glyph_len = self.parse_usize()?;
+        let mut glyphs = Vec::new();
+        let mut i = 0;
+        while i < glyph_len {
+            glyphs.push(self.parse_glyph()?);
+            i += 1;
+        }
+        let small = self.parse_bool()?;
+        let small_caps = self.parse_bool()?;
+        Ok(Run {
+            x,
+            y,
+            face,
+            size,
+            advance,
+            bytes,
+            glyphs,
+            small,
+            small_caps,
+        })
+    }
+
+    #[unconfined]
+    fn parse_runs(&mut self) -> Result<Vec<Run>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            out.push(self.parse_run()?);
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_line(&mut self) -> Result<Line, &'static str> {
+        let first = self.parse_u32()?;
+        let last = self.parse_u32()?;
+        let origin = self.parse_i64()?;
+        let baseline = self.parse_i64()?;
+        let runs = self.parse_runs()?;
+        Ok(Line { first, last, origin, baseline, runs })
+    }
+
+    #[unconfined]
+    fn parse_spec(&mut self) -> Result<Spec, &'static str> {
+        let id = self.parse_string()?;
+        let kind = self.parse_u32()?;
+        let body = self.parse_source()?;
+        let label = self.parse_source()?;
+        let right = self.parse_source()?;
+        let required_breaks = self.parse_u32s()?;
+        let min_lines = self.parse_u32()?;
+        let max_lines = self.parse_u32()?;
+        let keep_next = self.parse_bool()?;
+        let paragraph_before = self.parse_bool()?;
+        let space_after = self.parse_i64()?;
+        let page_group = self.parse_string()?;
+        Ok(Spec {
+            id,
+            kind,
+            body,
+            label,
+            right,
+            required_breaks,
+            min_lines,
+            max_lines,
+            keep_next,
+            paragraph_before,
+            space_after,
+            page_group,
+        })
+    }
+
+    #[unconfined]
+    fn parse_profile(&mut self) -> Result<Profile, &'static str> {
+        let width = self.parse_i64()?;
+        let height = self.parse_i64()?;
+        let margin = self.parse_i64()?;
+        let body_size = self.parse_i64()?;
+        let heading_size = self.parse_i64()?;
+        let leading = self.parse_i64()?;
+        let block_gap = self.parse_i64()?;
+        let section_gap = self.parse_i64()?;
+        let row_gap = self.parse_i64()?;
+        let header_height = self.parse_i64()?;
+        let header_leading = self.parse_i64()?;
+        let repeat_header = self.parse_bool()?;
+        let indent = self.parse_i64()?;
+        let marker_width = self.parse_i64()?;
+        let marker_gap = self.parse_i64()?;
+        let label_gap = self.parse_i64()?;
+        let max_pages = self.parse_u32()?;
+        let vertical_margin = self.parse_i64()?;
+        let line_ascent = self.parse_opt_i64()?;
+        let line_descent = self.parse_opt_i64()?;
+        let header_baseline = self.parse_i64()?;
+        let paragraph_gap = self.parse_i64()?;
+        let section_tail = self.parse_i64()?;
+        let left_inset = self.parse_i64()?;
+        let right_inset = self.parse_i64()?;
+        let rule_offset = self.parse_i64()?;
+        let rule_thickness = self.parse_i64()?;
+        let header_rule = self.parse_opt_i64()?;
+        let header_rule_thickness = self.parse_i64()?;
+        Ok(Profile {
+            width,
+            height,
+            margin,
+            body_size,
+            heading_size,
+            leading,
+            block_gap,
+            section_gap,
+            row_gap,
+            header_height,
+            header_leading,
+            repeat_header,
+            indent,
+            marker_width,
+            marker_gap,
+            label_gap,
+            max_pages,
+            vertical_margin,
+            line_ascent,
+            line_descent,
+            header_baseline,
+            paragraph_gap,
+            section_tail,
+            left_inset,
+            right_inset,
+            rule_offset,
+            rule_thickness,
+            header_rule,
+            header_rule_thickness,
+        })
+    }
+
+    #[unconfined]
+    fn parse_block(&mut self) -> Result<Block, &'static str> {
+        let spec = self.parse_spec()?;
+        let id = self.parse_string()?;
+        let page = self.parse_u32()?;
+        let region = self.parse_box()?;
+        let lines_len = self.parse_usize()?;
+        let mut lines = Vec::new();
+        let mut i = 0;
+        while i < lines_len {
+            lines.push(self.parse_line()?);
+            i += 1;
+        }
+        let label_runs = self.parse_runs()?;
+        let right = self.parse_runs()?;
+        let markers = self.parse_boxes()?;
+        let rules = self.parse_boxes()?;
+        Ok(Block {
+            spec,
+            id,
+            page,
+            region,
+            lines,
+            label_runs,
+            right,
+            markers,
+            rules,
+        })
+    }
+
+    #[unconfined]
+    fn parse_header_spec(&mut self) -> Result<HeaderSpec, &'static str> {
+        let cell = self.parse_u32()?;
+        let line = self.parse_u32()?;
+        let source = self.parse_source()?;
+        Ok(HeaderSpec { cell, line, source })
+    }
+
+    #[unconfined]
+    fn parse_header_line(&mut self) -> Result<HeaderLine, &'static str> {
+        let spec_index = self.parse_u32()?;
+        let page = self.parse_u32()?;
+        let cell = self.parse_u32()?;
+        let line = self.parse_u32()?;
+        let region = self.parse_box()?;
+        let runs = self.parse_runs()?;
+        let rules = self.parse_boxes()?;
+        Ok(HeaderLine {
+            spec_index,
+            page,
+            cell,
+            line,
+            region,
+            runs,
+            rules,
+        })
+    }
+
+    #[unconfined]
+    fn parse_input(&mut self) -> Result<Input, &'static str> {
+        self.expect_header()?;
+        let profile = self.parse_profile()?;
+        let pages = self.parse_u32()?;
+
+        let expected_len = self.parse_usize()?;
+        let mut expected = Vec::new();
+        let mut i = 0;
+        while i < expected_len {
+            expected.push(self.parse_spec()?);
+            i += 1;
+        }
+
+        let blocks_len = self.parse_usize()?;
+        let mut blocks = Vec::new();
+        let mut j = 0;
+        while j < blocks_len {
+            blocks.push(self.parse_block()?);
+            j += 1;
+        }
+
+        let hs_len = self.parse_usize()?;
+        let mut header_specs = Vec::new();
+        let mut k = 0;
+        while k < hs_len {
+            header_specs.push(self.parse_header_spec()?);
+            k += 1;
+        }
+
+        let h_len = self.parse_usize()?;
+        let mut header = Vec::new();
+        let mut m = 0;
+        while m < h_len {
+            header.push(self.parse_header_line()?);
+            m += 1;
+        }
+
+        if self.pos != self.data.len() {
+            return Err("trailing bytes after RR1 input");
+        }
+
+        Ok(Input {
+            profile,
+            pages,
+            expected,
+            blocks,
+            header_specs,
+            header,
+        })
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut args = match std::env::try_args() {
+        Ok(a) => a,
+        Err(_) => {
+            eprintln!("error: non-UTF-8 command-line argument");
+            std::process::exit(1);
+        }
+    };
+    let _prog = args.next();
+    let path = match args.next() {
+        Some(p) => p,
+        None => {
+            eprintln!("usage: resume_rattle_check <path.rr1>");
+            std::process::exit(2);
+        }
+    };
+    if args.next().is_some() {
+        eprintln!("usage: resume_rattle_check <path.rr1>");
+        std::process::exit(2);
+    }
+    let data = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            eprintln!("error: failed to read input file");
+            std::process::exit(1);
+        }
+    };
+    let mut cursor = Cursor { data: &data, pos: 0 };
+    let input = match cursor.parse_input() {
+        Ok(d) => d,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            std::process::exit(1);
+        }
+    };
+    if check_input(&input) {
+        println!("verdict=true");
+    } else {
+        println!("verdict=false");
+    }
+}

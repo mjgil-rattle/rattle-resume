@@ -1,0 +1,13 @@
+[package]
+name = "resume-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+resume-model = { path = "../resume-model" }
+resume-fonts = { path = "../resume-fonts" }
+
+[dev-dependencies]
+serde_json.workspace = true

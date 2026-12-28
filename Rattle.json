@@ -1,0 +1,19 @@
+{
+  "name": "resume_rattle",
+  "version": "0.1.0",
+  "crates": {
+    "resume_rattle": {
+      "path": "lib",
+      "deps": [
+        "std"
+      ]
+    },
+    "resume_rattle_check": {
+      "path": "bin",
+      "deps": [
+        "std",
+        "resume_rattle"
+      ]
+    }
+  }
+}
