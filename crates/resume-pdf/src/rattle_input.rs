@@ -87,11 +87,7 @@ fn w_rect(out: &mut Vec<u8>, rect: Rect, circle: bool) {
     w_bool(out, circle);
 }
 
-fn w_group_runs(
-    out: &mut Vec<u8>,
-    runs: &[Run],
-    faces: &[ParsedFace<'_>; 3],
-) -> Result<()> {
+fn w_group_runs(out: &mut Vec<u8>, runs: &[Run], faces: &[ParsedFace<'_>; 3]) -> Result<()> {
     w_u32(out, runs.len() as u32);
     for r in runs {
         w_run(out, r, faces)?;
@@ -108,11 +104,7 @@ fn w_group_decos(out: &mut Vec<u8>, decos: &[Decoration]) {
 
 /// Encode an accepted layout as the `RP1` input consumed by the Rattle PDF
 /// emitter.
-pub fn encode_rattle_pdf(
-    plan: &Plan,
-    profile: &Profile,
-    book: &FontBook,
-) -> Result<Vec<u8>> {
+pub fn encode_rattle_pdf(plan: &Plan, profile: &Profile, book: &FontBook) -> Result<Vec<u8>> {
     let faces = [
         book.parsed(Face::Regular)?,
         book.parsed(Face::Bold)?,
@@ -132,8 +124,7 @@ pub fn encode_rattle_pdf(
             w_group_decos(&mut out, &h.rules);
         }
 
-        let blocks: Vec<&PlannedBlock> =
-            plan.blocks.iter().filter(|b| b.page == page).collect();
+        let blocks: Vec<&PlannedBlock> = plan.blocks.iter().filter(|b| b.page == page).collect();
         w_u32(&mut out, blocks.len() as u32);
         for b in blocks {
             let mut runs: Vec<&Run> = Vec::new();
@@ -194,7 +185,11 @@ pub fn run_rattle_pdf_emitter(
     profile: &Profile,
     book: &FontBook,
 ) -> Result<Vec<u8>> {
-    ensure!(binary.is_file(), "Rattle PDF emitter not found: {}", binary.display());
+    ensure!(
+        binary.is_file(),
+        "Rattle PDF emitter not found: {}",
+        binary.display()
+    );
     let dir = unique_temp_dir("emit");
     fs::create_dir_all(&dir)?;
     let input = dir.join("layout.rp1");

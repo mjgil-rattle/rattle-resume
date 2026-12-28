@@ -53,9 +53,11 @@ fn export(args: &[String]) -> Result<()> {
     ensure!(options.is_empty(), "unknown export options");
     let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
     let pdf_emitter_digest = match &pdf_emitter {
-        Some(path) => Some(digest(&std::fs::read(path).with_context(|| {
-            format!("read Rattle PDF emitter {}", path.display())
-        })?)),
+        Some(path) => {
+            Some(digest(&std::fs::read(path).with_context(|| {
+                format!("read Rattle PDF emitter {}", path.display())
+            })?))
+        }
         None => None,
     };
     let book = FontBook::bundled()?;
@@ -180,9 +182,8 @@ fn verify(args: &[String]) -> Result<()> {
         );
         let replay = match (&manifest.rattle_pdf_emitter_digest, &pdf_emitter) {
             (Some(expected), Some(path)) => {
-                let bytes = std::fs::read(path).with_context(|| {
-                    format!("read Rattle PDF emitter {}", path.display())
-                })?;
+                let bytes = std::fs::read(path)
+                    .with_context(|| format!("read Rattle PDF emitter {}", path.display()))?;
                 ensure!(
                     digest(&bytes) == *expected,
                     "Rattle PDF emitter digest differs from bundle"

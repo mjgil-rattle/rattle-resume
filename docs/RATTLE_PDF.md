@@ -9,12 +9,14 @@ bytes.
 
 - `pdf/src/main.rt` — Rattle crate `resume_pdf_emit`:
   - parses `RP1`;
-  - subsets each pinned OpenType face in place: unused CFF charstrings are
-    replaced with `endchar`, preserving glyph IDs and glyph names so the PDF
-    CID/W/ToUnicode tables stay unchanged; rebuilds the CFF table and sfnt
-    directory/checksums;
-  - compresses font, content and ToUnicode streams with an in-Rattle zlib
-    (fixed-Huffman DEFLATE + Adler-32);
+  - subsets each pinned OpenType face properly: keeps only used charstrings
+    and glyph names, rebuilds the charset/strings, finds reachable local CFF
+    subroutines and renumbers their operands, then rebuilds a minimal
+    OpenType wrapper (CFF, head, hhea, maxp, hmtx) with updated checksums;
+  - compresses streams with an in-Rattle zlib (lazy-LZ77 + dynamic-Huffman
+    DEFLATE + Adler-32);
+  - packs non-stream objects into a compressed `/ObjStm` and writes a
+    compressed `/XRef` stream;
   - embeds each subset face as `FontFile3 /Subtype /OpenType`;
   - builds per-face `ToUnicode` CMaps and horizontal widths (`/W`);
   - writes tagged content (`/Span` marked content, `/MCID`, `StructTreeRoot`,
@@ -71,13 +73,14 @@ output:
 
 ## Output sizes
 
-| Example | Full fonts, uncompressed | Subset fonts, uncompressed | Subset + Flate (current) | Krilla Rust emitter |
+| Example | Full fonts, uncompressed | Early subset + fixed Flate | Final (true subset + dynamic Flate + ObjStm) | Krilla Rust emitter |
 | --- | ---: | ---: | ---: | ---: |
-| résumé (1 page) | 1,454,154 B | 537,301 B | **304,845 B** | ~38 KB |
-| CV (2 pages) | 1,598,542 B | 683,421 B | **340,306 B** | ~48 KB |
+| résumé (1 page) | 1,454,154 B | 304,845 B | **37,627 B** | 38,092 B |
+| CV (2 pages) | 1,598,542 B | 340,306 B | **47,946 B** | 48,138 B |
 
-The current emitter is about **4.7–4.8× smaller** than the full-font output
-and **5.7–8× smaller** than the initial 1.45–1.60 MB PDFs.
+The final Rattle emitter is slightly **smaller than the original Krilla
+output** on both dummy examples (about 1.2% on the résumé and 0.4% on the CV)
+and **38–38.7× smaller** than the initial full-font Rattle output.
 
 ## Timing
 
@@ -100,12 +103,9 @@ Native x86-64 speed was not measured in this environment.
 - **No contracts/proofs yet.** `cargo rattle build` reports the emitter as
   unproved (`cargo rattle build` says "nothing was proved"). The Rattle checker
   proof is unchanged; PDF serialization is still outside it.
-- **PDF size is still larger than Krilla.** In-place CFF subsetting (keeping
-  glyph IDs) plus fixed-Huffman Flate gives **305 KB** (résumé) and **340 KB**
-  (CV) versus 1.45 MB / 1.60 MB uncompressed and ~38–48 KB for Krilla. The
-  remaining overhead is mostly the full CFF local-subroutine index, glyph-name
-  strings, charset and non-CFF OpenType tables, which are still kept wholesale;
-  fixed-Huffman DEFLATE is also weaker than zlib's dynamic-Huffman LZ77.
+- **PDF size is now at parity with the original Krilla output**, though the
+  internal encoding differs: the Rattle emitter uses name-keyed OpenType/CFF
+  subsets with minimal sfnt tables, while Krilla emits CIDFontType0C subsets.
 - **Simplified tag tree.** `StructTreeRoot -> Document -> Span` is valid enough
   for `Tagged: yes` and content ownership, but not the full `H1`/`L`/`LI`
   structure Krilla emits; links are plain annotations rather than tagged OBJR

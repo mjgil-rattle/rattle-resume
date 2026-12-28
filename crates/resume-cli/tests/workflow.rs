@@ -112,7 +112,6 @@ fn refresh_manifest_digest(bundle: &Path, name: &str) {
     std::fs::write(bundle.join("manifest.json"), canonical(&data).unwrap()).unwrap();
 }
 
-
 fn rattle_pdf_emitter() -> Option<PathBuf> {
     let configured = std::env::var_os("RATTLE_PDF_EMITTER")
         .map(PathBuf::from)
@@ -1005,7 +1004,6 @@ fn example_cv_bundle_contains_expected_artifact_set_and_links() {
     assert_ok(&verified, "verify");
     let _ = std::fs::remove_dir_all(temp);
 }
-
 
 #[test]
 fn rattle_pdf_emitter_roundtrip_when_available() {
