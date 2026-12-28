@@ -1,0 +1,573 @@
+-- Loop invariants for `push_run_sources` and `sources`.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.resume_rattle.crate.given use
+    push_run_sources-given,
+    sources-given,
+    sources_eq-given,
+    slice_sources_eq-given,
+    all_lines_source_valid-given,
+    lines_space_breaks-given,
+    required_breaks_ok-given,
+    cluster_chain-given,
+    all_bytes_lt_256-given,
+    run_glyphs_valid-given,
+    runs_valid-given,
+    linked_runs-given,
+    all_runs_on_baseline-given,
+    run_top-given,
+    runs_top-given,
+    run_bottom-given,
+    runs_bottom-given,
+    lines_separated-given,
+    bytes_eq-given,
+    u32s_eq-given,
+    advance-given,
+    run_left-given,
+    run_right-given,
+    runs_marker_clear-given,
+    block_markers_clear-given,
+    boxes_inside-given,
+    all_runs_size_and_y-given,
+    block_lines_policy-given,
+    block_row_gap_valid-given,
+    page_groups_contiguous-given,
+    page_groups_same_page-given,
+    blocks_match_expected-given,
+    expected_ids_distinct-given,
+    block_pairs_valid-given,
+    header_pairs_valid-given,
+    header_keys_distinct-given,
+    header_specs_distinct-given,
+    header_specs_valid-given,
+    check_all_blocks-given,
+    check_all_header-given,
+    run_glyphs_ok-given,
+    runs_ok-given,
+    lines_ok-given,
+    blocks_ok-given,
+    header_lines_ok-given
+from Rattle.resume_rattle.specs use
+    sourceOfByte,
+    sources as sourceList,
+    lineSourceValid,
+    HasLineEnd,
+    glyphFits,
+    runValid,
+    foldGlyphTop,
+    foldGlyphBottom,
+    runsTop,
+    runsBottom,
+    advance as specsAdvance,
+    foldGlyphLeft,
+    foldGlyphRight,
+    markerClearAt,
+    runsMarkerClearAt,
+    inside,
+    lineValid,
+    bodyOrigin,
+    firstBaseline,
+    blockSize,
+    runRight,
+    runLeft,
+    blockValid,
+    headerValid,
+    GlyphOk,
+    RunOk,
+    LineOk,
+    BlockOk,
+    HeaderLineOk
+use Rattle.resume_rattle.types as types
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use pos, ◌+ℤ◌, ◌*ℤ◌, ◌≤ℤ◌
+from native.List use get_elem?, length, take
+from std.Bool use true, false, cond
+from std.List use [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+abbrev pub push_run_sources {𝓁} : push_run_sources-given {𝓁, _}
+push_run_sources = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.bytes)
+      × (now.out.old ≡ now.args.out.old ++ map (sourceOfByte now.args.r.now) (take now.j now.args.r.now.bytes));
+}
+
+abbrev pub sources {𝓁} : sources-given {𝓁, _}
+sources = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × (now.out ≡ sourceList (take now.i now.args.rs.now));
+}
+
+abbrev pub sources_eq {𝓁} : sources_eq-given {𝓁, _}
+sources_eq = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.a.now)
+      × ((k : ℕ) → k < now.i → get_elem? now.args.a.now k ≡ get_elem? now.args.b.now k);
+}
+
+abbrev pub slice_sources_eq {𝓁} : slice_sources_eq-given {𝓁, _}
+slice_sources_eq = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.a.now)
+      × ((k : ℕ) → k < now.i → get_elem? now.args.a.now k ≡ get_elem? now.args.body.now (now.args.first + k));
+}
+
+abbrev pub all_lines_source_valid {𝓁} : all_lines_source_valid-given {𝓁, _}
+all_lines_source_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.ls.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.ls.now k) [ none ↦ ⊥ | some l ↦ lineSourceValid now.args.body.now l ]);
+}
+
+abbrev pub lines_space_breaks {𝓁} : lines_space_breaks-given {𝓁, _}
+lines_space_breaks = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.ls.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.ls.now →
+          elim (get_elem? now.args.ls.now k)
+            [ none ↦ ⊥
+            | some a ↦ elim (get_elem? now.args.ls.now (k + 1))
+                [ none ↦ ⊥
+                | some b ↦
+                    (b.first ≡ a.last + 1)
+                    × (elim (get_elem? now.args.body.now a.last) [ none ↦ ⊥ | some s ↦ s.byte ≡ 32 ]) ] ]);
+}
+
+abbrev pub required_breaks_ok {𝓁} : required_breaks_ok-given {𝓁, _}
+required_breaks_ok = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.req.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.req.now k) [ none ↦ ⊥ | some p ↦ HasLineEnd now.args.ls.now p × (p < now.args.body_len) ]);
+}
+
+abbrev pub cluster_chain {𝓁} : cluster_chain-given {𝓁, _}
+cluster_chain = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.gs.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.gs.now →
+          elim (get_elem? now.args.gs.now k)
+            [ none ↦ ⊥
+            | some a ↦ elim (get_elem? now.args.gs.now (k + 1))
+                [ none ↦ ⊥
+                | some b ↦ ((a.first ≡ b.first) × (a.last ≡ b.last)) ⊎ (a.last ≡ b.first) ] ]);
+}
+
+abbrev pub all_bytes_lt_256 {𝓁} : all_bytes_lt_256-given {𝓁, _}
+all_bytes_lt_256 = record {
+  loop-k = λ now.
+      (now.k ≤ length now.args.bs.now)
+      × ((m : ℕ) → m < now.k → elim (get_elem? now.args.bs.now m) [ none ↦ ⊥ | some b ↦ b < 256 ]);
+}
+
+abbrev pub run_glyphs_valid {𝓁} : run_glyphs_valid-given {𝓁, _}
+run_glyphs_valid = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × ((k : ℕ) → k < now.j →
+          elim (get_elem? now.args.r.now.glyphs k)
+            [ none ↦ ⊥
+            | some g ↦ (0 < g.id) × (g.first < g.last) × (g.last ≤ length now.args.r.now.bytes) × glyphFits now.args.region.now now.args.r.now g ]);
+}
+
+abbrev pub runs_valid {𝓁} : runs_valid-given {𝓁, _}
+runs_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.rs.now k) [ none ↦ ⊥ | some r ↦ runValid now.args.region.now r ]);
+}
+
+abbrev pub linked_runs {𝓁} : linked_runs-given {𝓁, _}
+linked_runs = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.rs.now →
+          elim (get_elem? now.args.rs.now k)
+            [ none ↦ ⊥
+            | some a ↦ elim (get_elem? now.args.rs.now (k + 1))
+                [ none ↦ ⊥
+                | some b ↦ (b.x ≡ a.x +ℤ a.advance) × (b.y ≡ a.y) ] ]);
+}
+
+abbrev pub all_runs_on_baseline {𝓁} : all_runs_on_baseline-given {𝓁, _}
+all_runs_on_baseline = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.rs.now k) [ none ↦ ⊥ | some r ↦ r.y ≡ now.args.baseline ]);
+}
+
+abbrev pub run_top {𝓁} : run_top-given {𝓁, _}
+run_top = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × (now.acc ≡ foldGlyphTop now.args.r.now now.args.fallback (take now.j now.args.r.now.glyphs));
+}
+
+abbrev pub runs_top {𝓁} : runs_top-given {𝓁, _}
+runs_top = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × (now.acc ≡ runsTop (take now.i now.args.rs.now) now.args.fallback);
+}
+
+abbrev pub run_bottom {𝓁} : run_bottom-given {𝓁, _}
+run_bottom = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × (now.acc ≡ foldGlyphBottom now.args.r.now now.args.fallback (take now.j now.args.r.now.glyphs));
+}
+
+abbrev pub runs_bottom {𝓁} : runs_bottom-given {𝓁, _}
+runs_bottom = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × (now.acc ≡ runsBottom (take now.i now.args.rs.now) now.args.fallback);
+}
+
+abbrev pub lines_separated {𝓁} : lines_separated-given {𝓁, _}
+lines_separated = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.ls.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.ls.now →
+          elim (get_elem? now.args.ls.now k)
+            [ none ↦ ⊥
+            | some a ↦ elim (get_elem? now.args.ls.now (k + 1))
+                [ none ↦ ⊥
+                | some b ↦ runsBottom a.runs a.baseline ≤ℤ runsTop b.runs b.baseline ] ]);
+}
+
+abbrev pub bytes_eq {𝓁} : bytes_eq-given {𝓁, _}
+bytes_eq = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.a.now)
+      × ((k : ℕ) → k < now.i → get_elem? now.args.a.now k ≡ get_elem? now.args.b.now k);
+}
+
+abbrev pub u32s_eq {𝓁} : u32s_eq-given {𝓁, _}
+u32s_eq = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.a.now)
+      × ((k : ℕ) → k < now.i → get_elem? now.args.a.now k ≡ get_elem? now.args.b.now k);
+}
+
+abbrev pub advance {𝓁} : advance-given {𝓁, _}
+advance = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × (now.acc ≡ specsAdvance (take now.i now.args.rs.now))
+      × (pos 0 ≤ℤ now.acc)
+      × (now.acc ≤ℤ pos now.i *ℤ pos 1000000000);
+}
+
+abbrev pub run_left {𝓁} : run_left-given {𝓁, _}
+run_left = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × (now.acc ≡ foldGlyphLeft now.args.r.now now.args.r.now.x (take now.j now.args.r.now.glyphs));
+}
+
+abbrev pub run_right {𝓁} : run_right-given {𝓁, _}
+run_right = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × (now.acc ≡ foldGlyphRight now.args.r.now (now.args.r.now.x +ℤ now.args.r.now.advance) (take now.j now.args.r.now.glyphs));
+}
+
+abbrev pub runs_marker_clear {𝓁} : runs_marker_clear-given {𝓁, _}
+runs_marker_clear = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.rs.now k)
+            [ none ↦ ⊥
+            | some r ↦
+                (j : ℕ) → j < length r.glyphs →
+                  elim (get_elem? r.glyphs j) [ none ↦ ⊥ | some g ↦ markerClearAt now.args.marker_right r g ] ]);
+  loop-j = λ now.
+      (now.j ≤ length now.r.now.glyphs)
+      × ((k : ℕ) → k < now.j →
+          elim (get_elem? now.r.now.glyphs k) [ none ↦ ⊥ | some g ↦ markerClearAt now.args.marker_right now.r.now g ]);
+}
+
+abbrev pub block_markers_clear {𝓁} : block_markers_clear-given {𝓁, _}
+block_markers_clear = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.b.now.lines)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.b.now.lines k) [ none ↦ ⊥ | some l ↦ runsMarkerClearAt now.mr l.runs ]);
+}
+
+abbrev pub boxes_inside {𝓁} : boxes_inside-given {𝓁, _}
+boxes_inside = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.bs.now k)
+            [ none ↦ ⊥
+            | some bx ↦
+                inside now.args.region.now.left now.args.region.now.top now.args.region.now.right now.args.region.now.bottom
+                       bx.left bx.top bx.right bx.bottom ≡ true ]);
+}
+
+abbrev pub all_runs_size_and_y {𝓁} : all_runs_size_and_y-given {𝓁, _}
+all_runs_size_and_y = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.rs.now k)
+            [ none ↦ ⊥
+            | some r ↦ (r.y ≡ now.args.y) × (r.size ≡ cond r.small (pos 32768) now.args.size) ]);
+}
+
+abbrev pub block_lines_policy {𝓁} : block_lines_policy-given {𝓁, _}
+block_lines_policy = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.b.now.lines)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.b.now.lines k)
+            [ none ↦ ⊥
+            | some l ↦
+                lineValid now.args.b.now.region l
+                × (l.origin ≡ bodyOrigin now.args.p.now now.args.b.now)
+                × (l.baseline ≡ firstBaseline now.args.p.now now.args.b.now +ℤ pos k *ℤ now.args.p.now.leading)
+                × ((j : ℕ) → j < length l.runs →
+                    elim (get_elem? l.runs j)
+                      [ none ↦ ⊥
+                      | some r ↦ r.size ≡ cond r.small (pos 32768) (blockSize now.args.p.now now.args.b.now) ]) ]);
+}
+
+abbrev pub block_row_gap_valid {𝓁} : block_row_gap_valid-given {𝓁, _}
+block_row_gap_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.b.now.lines)
+      × ((i' : ℕ) → i' < now.i →
+          elim (get_elem? now.args.b.now.lines i')
+            [ none ↦ ⊥
+            | some l ↦
+                (j' : ℕ) → j' < length l.runs →
+                  elim (get_elem? l.runs j')
+                    [ none ↦ ⊥
+                    | some a ↦
+                        (k' : ℕ) → k' < length now.args.b.now.right →
+                          elim (get_elem? now.args.b.now.right k')
+                            [ none ↦ ⊥
+                            | some r ↦ runRight a +ℤ now.args.p.now.row_gap ≤ℤ runLeft r ] ] ]);
+  loop-j = λ now.
+      (now.j ≤ length now.l.now.runs)
+      × ((j' : ℕ) → j' < now.j →
+          elim (get_elem? now.l.now.runs j')
+            [ none ↦ ⊥
+            | some a ↦
+                (k' : ℕ) → k' < length now.args.b.now.right →
+                  elim (get_elem? now.args.b.now.right k')
+                    [ none ↦ ⊥
+                    | some r ↦ runRight a +ℤ now.args.p.now.row_gap ≤ℤ runLeft r ] ]);
+  loop-k = λ now.
+      (now.k ≤ length now.args.b.now.right)
+      × ((k' : ℕ) → k' < now.k →
+          elim (get_elem? now.args.b.now.right k')
+            [ none ↦ ⊥
+            | some r ↦ now.ar +ℤ now.args.p.now.row_gap ≤ℤ runLeft r ]);
+}
+
+abbrev pub page_groups_contiguous {𝓁} : page_groups_contiguous-given {𝓁, _}
+page_groups_contiguous = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((i' : ℕ) → (j' : ℕ) → (k' : ℕ) → i' < now.i → i' < j' → j' < k' → k' < length now.args.bs.now →
+          elim (get_elem? now.args.bs.now i') [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.bs.now j') [ none ↦ ⊥ | some mid ↦
+              elim (get_elem? now.args.bs.now k') [ none ↦ ⊥ | some b ↦
+                (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) →
+                  mid.spec.page_group ≡ a.spec.page_group ] ] ]);
+  loop-j = λ now.
+      (now.i + 1 ≤ now.j)
+      × (now.j ≤ length now.args.bs.now)
+      × ((j' : ℕ) → (k' : ℕ) → now.i < j' → j' < now.j → j' < k' → k' < length now.args.bs.now →
+          elim (get_elem? now.args.bs.now j') [ none ↦ ⊥ | some mid ↦
+            elim (get_elem? now.args.bs.now k') [ none ↦ ⊥ | some b ↦
+              (now.a.now.spec.page_group ≡ b.spec.page_group) →
+                mid.spec.page_group ≡ now.a.now.spec.page_group ] ]);
+  loop-k = λ now.
+      (now.j + 1 ≤ now.k)
+      × (now.k ≤ length now.args.bs.now)
+      × ((k' : ℕ) → now.j < k' → k' < now.k →
+          elim (get_elem? now.args.bs.now k') [ none ↦ ⊥ | some b ↦
+            (now.a.now.spec.page_group ≡ b.spec.page_group) →
+              now.mid.now.spec.page_group ≡ now.a.now.spec.page_group ]);
+}
+
+abbrev pub page_groups_same_page {𝓁} : page_groups_same_page-given {𝓁, _}
+page_groups_same_page = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((i' : ℕ) → (j' : ℕ) → i' < now.i → j' < length now.args.bs.now →
+          elim (get_elem? now.args.bs.now i') [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.bs.now j') [ none ↦ ⊥ | some b ↦
+              (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) →
+                a.page ≡ b.page ] ]);
+  loop-j = λ now.
+      (now.j ≤ length now.args.bs.now)
+      × ((j' : ℕ) → j' < now.j →
+          elim (get_elem? now.args.bs.now j') [ none ↦ ⊥ | some b ↦
+            (now.a.now.spec.page_group ≡ b.spec.page_group) →
+              now.a.now.page ≡ b.page ]);
+}
+
+abbrev pub blocks_match_expected {𝓁} : blocks_match_expected-given {𝓁, _}
+blocks_match_expected = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.bs.now k) [ none ↦ ⊥ | some b ↦
+            elim (get_elem? now.args.es.now k) [ none ↦ ⊥ | some e ↦ b.spec ≡ e ] ]);
+}
+
+abbrev pub expected_ids_distinct {𝓁} : expected_ids_distinct-given {𝓁, _}
+expected_ids_distinct = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.es.now)
+      × ((i' : ℕ) → (j' : ℕ) → i' < now.i → i' < j' → j' < length now.args.es.now →
+          elim (get_elem? now.args.es.now i') [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.es.now j') [ none ↦ ⊥ | some b ↦ a.id ≡ b.id → ⊥ ] ]);
+  loop-j = λ now.
+      (now.i + 1 ≤ now.j)
+      × (now.j ≤ length now.args.es.now)
+      × ((j' : ℕ) → now.i < j' → j' < now.j →
+          elim (get_elem? now.args.es.now now.i) [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.es.now j') [ none ↦ ⊥ | some b ↦ a.id ≡ b.id → ⊥ ] ]);
+}
+
+abbrev pub block_pairs_valid {𝓁} : block_pairs_valid-given {𝓁, _}
+block_pairs_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.bs.now →
+          elim (get_elem? now.args.bs.now k) [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.bs.now (k + 1)) [ none ↦ ⊥ | some b ↦
+                (a.page ≤ b.page)
+              × (b.page ≤ a.page + 1)
+              × ((a.page ≡ b.page) → a.region.bottom ≤ℤ b.region.top)
+              × ((a.spec.keep_next ≡ true) → a.page ≡ b.page) ] ]);
+}
+
+abbrev pub header_pairs_valid {𝓁} : header_pairs_valid-given {𝓁, _}
+header_pairs_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.hs.now)
+      × ((k : ℕ) → k < now.i → k + 1 < length now.args.hs.now →
+          elim (get_elem? now.args.hs.now k) [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.hs.now (k + 1)) [ none ↦ ⊥ | some b ↦
+              (a.page ≡ b.page) → (a.cell ≡ b.cell) →
+                runsBottom a.runs now.args.p.now.vertical_margin ≤ℤ runsTop b.runs now.args.p.now.height ] ]);
+}
+
+abbrev pub header_keys_distinct {𝓁} : header_keys_distinct-given {𝓁, _}
+header_keys_distinct = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.hs.now)
+      × ((i' : ℕ) → (j' : ℕ) → i' < now.i → i' < j' → j' < length now.args.hs.now →
+          elim (get_elem? now.args.hs.now i') [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.hs.now j') [ none ↦ ⊥ | some b ↦
+              (a.page ≡ b.page) → (a.spec_index ≡ b.spec_index) → ⊥ ] ]);
+  loop-j = λ now.
+      (now.i + 1 ≤ now.j)
+      × (now.j ≤ length now.args.hs.now)
+      × ((j' : ℕ) → now.i < j' → j' < now.j →
+          elim (get_elem? now.args.hs.now now.i) [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.hs.now j') [ none ↦ ⊥ | some b ↦
+              (a.page ≡ b.page) → (a.spec_index ≡ b.spec_index) → ⊥ ] ]);
+}
+
+abbrev pub header_specs_distinct {𝓁} : header_specs_distinct-given {𝓁, _}
+header_specs_distinct = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.hs.now)
+      × ((i' : ℕ) → (j' : ℕ) → i' < now.i → i' < j' → j' < length now.args.hs.now →
+          elim (get_elem? now.args.hs.now i') [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.hs.now j') [ none ↦ ⊥ | some b ↦
+              (a.cell ≡ b.cell) → (a.line ≡ b.line) → ⊥ ] ]);
+  loop-j = λ now.
+      (now.i + 1 ≤ now.j)
+      × (now.j ≤ length now.args.hs.now)
+      × ((j' : ℕ) → now.i < j' → j' < now.j →
+          elim (get_elem? now.args.hs.now now.i) [ none ↦ ⊥ | some a ↦
+            elim (get_elem? now.args.hs.now j') [ none ↦ ⊥ | some b ↦
+              (a.cell ≡ b.cell) → (a.line ≡ b.line) → ⊥ ] ]);
+}
+
+abbrev pub header_specs_valid {𝓁} : header_specs_valid-given {𝓁, _}
+header_specs_valid = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.hs.now)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.hs.now k) [ none ↦ ⊥ | some s ↦
+            (s.cell < 3) × (s.line < 3) × (0 < length s.source) ]);
+}
+
+abbrev pub check_all_blocks {𝓁} : check_all_blocks-given {𝓁, _}
+check_all_blocks = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.d.now.blocks)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.d.now.blocks k)
+            [ none ↦ ⊥
+            | some b ↦ blockValid now.args.d.now.profile (elim now.args.d.now.header_specs [ [] ↦ false | _ ∷ _ ↦ true ]) now.args.d.now.pages b ]);
+}
+
+abbrev pub check_all_header {𝓁} : check_all_header-given {𝓁, _}
+check_all_header = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.d.now.header)
+      × ((k : ℕ) → k < now.i →
+          elim (get_elem? now.args.d.now.header k)
+            [ none ↦ ⊥
+            | some h ↦ headerValid now.args.d.now.profile now.args.d.now.pages now.args.d.now.header_specs h ]);
+}
+
+abbrev pub run_glyphs_ok {𝓁} : run_glyphs_ok-given {𝓁, _}
+run_glyphs_ok = record {
+  loop-j = λ now.
+      (now.j ≤ length now.args.r.now.glyphs)
+      × ((k : ℕ) (g : types.Glyph) → k < now.j →
+          get_elem? now.args.r.now.glyphs k ≡ some g → GlyphOk now.args.r.now g);
+}
+
+abbrev pub runs_ok {𝓁} : runs_ok-given {𝓁, _}
+runs_ok = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.rs.now)
+      × ((k : ℕ) (x : types.Run) → k < now.i →
+          get_elem? now.args.rs.now k ≡ some x → RunOk x);
+}
+
+abbrev pub lines_ok {𝓁} : lines_ok-given {𝓁, _}
+lines_ok = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.ls.now)
+      × ((k : ℕ) (l : types.Line) → k < now.i →
+          get_elem? now.args.ls.now k ≡ some l → LineOk l);
+}
+
+abbrev pub blocks_ok {𝓁} : blocks_ok-given {𝓁, _}
+blocks_ok = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.bs.now)
+      × ((k : ℕ) (b : types.Block) → k < now.i →
+          get_elem? now.args.bs.now k ≡ some b → BlockOk b);
+}
+
+abbrev pub header_lines_ok {𝓁} : header_lines_ok-given {𝓁, _}
+header_lines_ok = record {
+  loop-i = λ now.
+      (now.i ≤ length now.args.hs.now)
+      × ((k : ℕ) (h : types.HeaderLine) → k < now.i →
+          get_elem? now.args.hs.now k ≡ some h → HeaderLineOk h);
+}

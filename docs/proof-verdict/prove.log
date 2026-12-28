@@ -1,0 +1,29 @@
+    Checking the proof kit of <rattle-x86_64-linux-kit>
+     Proving resume_rattle v0.1.0 (lib)
+[2026-12-28T04:24:28Z] start: interface of `resume_rattle` (timeout=10800s)
+[2026-12-28T04:24:37Z] done: interface of `resume_rattle` rc=0 elapsed=8.8s
+[2026-12-28T04:24:37Z] start: theorem of the tests of `resume_rattle` (timeout=10800s)
+[2026-12-28T04:24:58Z] done: theorem of the tests of `resume_rattle` rc=0 elapsed=20.8s
+[2026-12-28T04:24:58Z] start: contracts of `resume_rattle` (timeout=10800s)
+[2026-12-28T04:34:30Z] done: contracts of `resume_rattle` rc=0 elapsed=572.5s
+[2026-12-28T04:34:30Z] start: theorem of `resume_rattle` (timeout=10800s)
+[2026-12-28T06:26:57Z] done: theorem of `resume_rattle` rc=0 elapsed=6746.6s
+[2026-12-28T06:26:57Z] start: typing of `resume_rattle` (timeout=10800s)
+[2026-12-28T06:29:35Z] done: typing of `resume_rattle` rc=0 elapsed=158.2s
+     Proving resume_rattle_check v0.1.0 (bin)
+[2026-12-28T06:29:35Z] start: interface of `resume_rattle_check` (timeout=10800s)
+[2026-12-28T06:29:41Z] done: interface of `resume_rattle_check` rc=0 elapsed=5.8s
+[2026-12-28T06:29:41Z] start: bodies of `resume_rattle_check` (timeout=10800s)
+[2026-12-28T06:29:48Z] done: bodies of `resume_rattle_check` rc=0 elapsed=7.5s
+[2026-12-28T06:29:48Z] start: theorem of the tests of `resume_rattle_check` (timeout=10800s)
+[2026-12-28T06:30:02Z] done: theorem of the tests of `resume_rattle_check` rc=0 elapsed=13.5s
+[2026-12-28T06:30:02Z] start: theorem of `resume_rattle_check` (timeout=10800s)
+[2026-12-28T06:50:01Z] done: theorem of `resume_rattle_check` rc=0 elapsed=1199.4s
+[2026-12-28T06:50:01Z] start: bodies of `resume_rattle` (timeout=10800s)
+[2026-12-28T06:50:17Z] done: bodies of `resume_rattle` rc=0 elapsed=15.9s
+     Proving the program `resume_rattle_check` as a whole
+[2026-12-28T06:50:17Z] start: verdict of `resume_rattle_check` (timeout=10800s)
+[2026-12-28T07:16:42Z] done: verdict of `resume_rattle_check` rc=0 elapsed=1584.9s
+      Proved `resume_rattle`, `resume_rattle_check` (11 steps, 10337.0s)
+        Made the proved program target/prove/bin/resume_rattle_check
+note: this rests on this compiler's own checker, which is not itself verified, and on the logic and the standard library's proofs, which are taken from the proof kit, which was checked when it was made. It says that the code meets its contracts (specs/), and nothing about whether they say enough: read them.

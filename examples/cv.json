@@ -1,0 +1,1528 @@
+{
+  "schema": 1,
+  "profile": {
+    "max_pages": 7
+  },
+  "header": [
+    {
+      "lines": [
+        [
+          {
+            "text": "GitHub",
+            "face": "bold",
+            "link": "https://github.com/example",
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "LinkedIn",
+            "face": "bold",
+            "link": "https://linkedin.com/in/janedoe-example",
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "example.dev",
+            "face": "bold",
+            "link": "https://example.dev",
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    },
+    {
+      "lines": [
+        [
+          {
+            "text": "Jane Doe",
+            "face": "bold",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Senior Software Engineer",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "jane.doe@example.invalid",
+            "face": "bold",
+            "link": "mailto:jane.doe@example.invalid",
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    },
+    {
+      "lines": [
+        [
+          {
+            "text": "Example City, USA",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Open to Relocation",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Available Immediately",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "cv-education",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Education",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 2525
+    },
+    {
+      "id": "edu-1-title",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Example Institute of Technology",
+          "face": "bold",
+          "link": "https://example.edu",
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "edu-1"
+    },
+    {
+      "id": "edu-1-row-1",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "M.S. in Computer Science",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "September 2022 – May 2024",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "edu-1"
+    },
+    {
+      "id": "edu-1-row-2",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "B.S. in Computer Science",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "August 2018 – May 2022",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "edu-1"
+    },
+    {
+      "id": "edu-2",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Honors Program | Example City, USA | Aug 2018 – May 2022 | GPA 3.9 – 4.0",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": true,
+      "space_after": 0
+    },
+    {
+      "id": "edu-3",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Certification Board | Professional Engineer License | Jan. 2024 | License No. 000-000",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "edu-4",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Online Academy | Cloud Architecture Certificate | Dec. 2023 | Professional Certificate",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "edu-5",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example State Award | Outstanding Undergraduate Research | May 2022 | One award per year",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "cv-work",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Work Experience",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "work-1-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Acme Analytics",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Remote",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Senior Software Engineer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "January 2024 – Present",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Designed deterministic layout and PDF export pipelines in Rust, cutting document generation time from seconds to milliseconds while keeping output byte-reproducible across platforms and releases.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Built a proof-checked acceptance checker for résumé geometry and integrated it into continuous delivery, rejecting malformed layouts before publication.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Defined the RR1 wire format and a deterministic replay contract for exported PDF bundles, including font checksums, artifact manifests, and SHA-256 evidence receipts.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Led performance profiling across shaping, layout, and PDF serialization, reducing peak memory by more than half and removing repeated font parsing from the hot path.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b5",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Mentored engineers on performance profiling, verification, and release engineering practices across three product teams.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-1-b6",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Partnered with product and security teams to add privacy checks, privacy guards, and reproducible build requirements to the release process.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-1"
+    },
+    {
+      "id": "work-2-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Beta Systems",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Software Engineer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "June 2020 – December 2023",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Implemented a typed layout engine and font shaping pipeline with HarfRust and Krilla, reducing average export time by 60 percent.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Built deterministic PDF replay and text extraction audits that verified searchable text, embedded fonts, links, and cluster origins.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Added automated regression tests and CI checks for pagination, margins, and styled text ranges.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Developed a schema-validated document model with explicit page groups, keep rules, and paragraph spacing controls for multi-page layouts.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b5",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Implemented small caps and small annotation support with real OpenType features and source-bound byte ranges.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-2-b6",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Collaborated with designers to translate print-ready typography rules into deterministic, testable layout constraints.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-2"
+    },
+    {
+      "id": "work-3-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Gamma Labs",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Junior Developer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "July 2018 – May 2020",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Developed internal document tooling and accessibility checks for generated PDFs used by hundreds of employees.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Migrated legacy report templates to a structured schema with validation and deterministic rendering.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Wrote integration tests that compared rendered text, reading order, embedded fonts, and link annotations against expected fixtures.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-b4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Built command-line utilities for batch generation, profiling, and diffing generated documents across revisions.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-3-b5",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Maintained build scripts and documentation so new team members could reproduce document output locally.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-3"
+    },
+    {
+      "id": "work-4-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Delta Works",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0,
+      "page_group": "work-4"
+    },
+    {
+      "id": "work-4-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Software Engineering Intern",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "May 2017 – August 2017",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-4"
+    },
+    {
+      "id": "work-4-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Prototyped a layout preview tool and measurement harness for checking text bounds and margin compliance.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-4"
+    },
+    {
+      "id": "work-4-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Implemented deterministic fixture generation and snapshot tests for document rendering.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-4"
+    },
+    {
+      "id": "work-4-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Documented rendering constraints and helped migrate older templates to the shared style system.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-4"
+    },
+    {
+      "id": "work-5-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Epsilon Studio",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0,
+      "page_group": "work-5"
+    },
+    {
+      "id": "work-5-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Research Assistant",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "September 2016 – May 2017",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-5"
+    },
+    {
+      "id": "work-5-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Investigated typesetting algorithms and built small prototypes for line breaking, spacing, and page-breaking constraints.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-5"
+    },
+    {
+      "id": "work-5-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Collected benchmark timings and memory usage across candidate text shaping libraries.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-5"
+    },
+    {
+      "id": "work-5-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Co-authored internal notes describing reproducible measurement methodology and evaluation criteria.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0,
+      "page_group": "work-5"
+    },
+    {
+      "id": "cv-projects",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Selected Projects",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "project-1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "rattle-resume",
+          "face": "bold",
+          "link": "https://github.com/example/rattle-resume",
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": " – Proof-checked résumé layout checker with a deterministic Rust PDF generator, Rattle specification, and reproducible examples.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "project-2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "layout-tools",
+          "face": "bold",
+          "link": "https://github.com/example/layout-tools",
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": " – Command-line utilities for inspecting layout plans, comparing pagination, and verifying bundle manifests.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "project-3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "font-audit",
+          "face": "bold",
+          "link": "https://github.com/example/font-audit",
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": " – Small benchmark harness measuring shaping throughput, cache behavior, and memory use for static fonts.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "project-4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "pdf-replay",
+          "face": "bold",
+          "link": "https://github.com/example/pdf-replay",
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": " – Deterministic PDF replay and geometry audit library built on Krilla and lopdf.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "cv-publications",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Selected Writing",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "writing-1",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Technical Journal | Deterministic document generation with typed layout plans and replayable artifacts. | 2023 | Article",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": true,
+      "space_after": 0
+    },
+    {
+      "id": "writing-2",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Technical Journal | Practical font shaping: bounding boxes, clusters, and conservative ink checks. | 2024 | Article",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "writing-3",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Technical Journal | Proof-checked acceptance policies for resume and CV layout systems. | 2022 | Article",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "writing-4",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Technical Journal | Reproducible PDF audits: text extraction, embedded fonts, links, and geometry. | 2023 | Article",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "cv-skills",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Skills",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "skill-1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Rust, TypeScript, Python, SQL, Bash, OCaml",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Languages",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "PDF generation, font shaping, deterministic builds, formal verification, CLI tooling, property testing",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Systems",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Cargo, Git, Docker, Linux, CI pipelines, HarfRust, Krilla, Rattle, Lean",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Tooling",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "React, HTML, CSS, JSON Schema, accessibility auditing, document design",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Web",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    }
+  ]
+}

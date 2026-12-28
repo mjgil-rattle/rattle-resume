@@ -1,0 +1,717 @@
+-- Turns on the default tactic, which tries to prove every goal that your contracts leave open.
+-- Also supplies the hand proofs for `push_run_sources` and `sources`.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, suc, suc-le-suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌*ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.Nat use
+    add-suc, add-zero, le_antisymm, le_of_suc-le-suc, not-suc-le-zero,
+    suc-add, suc-ne-zero, suc_inj, zero-add, zero-lt-suc
+from native.List use
+    drop, get_elem?, get_elem?-eq-get_or, get_or, length, length-drop, length-take_of_le,
+    take, take-length, take-suc
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.resume_rattle.contracts use Block-Value, Glyph-Value, Run-Value
+from Rattle.resume_rattle.specs use
+    source, sourceOfByte, sources as sourceList,
+    minZ, maxZ, glyphBox, glyphTopStep, glyphBottomStep,
+    foldGlyphTop, foldGlyphBottom, runsTop, runsBottom,
+    advance as specsAdvance, glyphLeftStep, glyphRightStep,
+    foldGlyphLeft, foldGlyphRight
+from Rattle.resume_rattle.crate.needs use
+    push_run_sources-loop-j-init-goal,
+    push_run_sources-loop-j-preserved-goal,
+    push_run_sources-returns-goal,
+    sources-loop-i-preserved-goal,
+    sources-returns-goal,
+    sources_eq-returns-goal,
+    slice_sources_eq-returns-goal,
+    run_top-loop-j-preserved-goal,
+    run_top-returns-goal,
+    runs_top-loop-i-preserved-goal,
+    runs_top-returns-goal,
+    run_bottom-loop-j-preserved-goal,
+    run_bottom-returns-goal,
+    runs_bottom-loop-i-preserved-goal,
+    runs_bottom-returns-goal,
+    bytes_eq-returns-goal,
+    u32s_eq-returns-goal,
+    advance-loop-i-preserved-goal,
+    advance-returns-goal,
+    run_left-loop-j-preserved-goal,
+    run_left-returns-goal,
+    run_right-loop-j-preserved-goal,
+    run_right-returns-goal,
+    block_markers_clear-prove-goal,
+    block_lines_policy-prove-goal,
+    block_row_gap_valid-prove-goal,
+    block_row_gap_valid-prove-2-goal,
+    header_pairs_valid-prove-goal,
+    header_pairs_valid-prove-then-i-len-goal,
+    check_all_blocks-prove-goal,
+    check_all_header-prove-goal,
+    page_groups_contiguous-loop-i-preserved-goal,
+    page_groups_same_page-loop-i-preserved-goal
+
+add-one-eq-suc : (n : ℕ) → n + 1 ≡ suc n
+add-one-eq-suc n = add-suc n zero ∙ ap suc (add-zero n)
+
+some-inj : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+some-inj {x = x} e = ap (λ o. elim o [ none ↦ x | some v ↦ v ]) e
+
+sources-append : (xs ys : List Run-Value) → sourceList (xs ++ ys) ≡ sourceList xs ++ sourceList ys
+sources-append [] ys = refl
+sources-append (x ∷ xs) ys =
+    ap (λ t. source x ++ t) (sources-append xs ys)
+    ∙ sym (append_assoc (source x) (sourceList xs) (sourceList ys))
+
+pub push_run_sources-loop-j-init {𝓁} : push_run_sources-loop-j-init-goal {𝓁}
+push_run_sources-loop-j-init known = (grind_qf, sym (append-nil known.args.out.old))
+
+pub push_run_sources-loop-j-preserved {𝓁} : push_run_sources-loop-j-preserved-goal {𝓁}
+push_run_sources-loop-j-preserved known =
+    let bs = known.args.r.now.bytes in
+    let f = sourceOfByte known.args.r.now in
+    let j = known.loop-j.j in
+    let b = known.element-value.value in
+    let out0 = known.args.out.old in
+    let inv = known.loop-j.invariant in
+    let lt : j < length bs = subst (λ n. j < n) known.len.ensures.value known.loop-j-test.is in
+    let elem : get_elem? bs j ≡ some b =
+        subst (λ xs. get_elem? xs j ≡ some b) known.deref-b.ensures.value known.element-value.is in
+    let b-eq : b ≡ get_or bs j 0 = some-inj (sym elem ∙ get_elem?-eq-get_or bs 0 lt) in
+    let j-eq : known.j.result ≡ suc j = known.j.is ∙ add-one-eq-suc j in
+    (subst (λ k. k ≤ length bs) (sym j-eq) lt,
+     known.push.ensures.value
+       ∙ ap (λ t. t ++ [ f b ]) inv.1
+       ∙ append_assoc out0 (map f (take j bs)) [ f b ]
+       ∙ ap (λ t. out0 ++ t)
+           (sym (map-append f (take j bs) [ b ])
+             ∙ ap (λ t. map f (take j bs ++ [ t ])) b-eq
+             ∙ ap (map f) (sym (take-suc bs j 0 lt))
+             ∙ ap (λ k. map f (take k bs)) (sym j-eq)))
+
+pub push_run_sources-returns {𝓁} : push_run_sources-returns-goal {𝓁}
+push_run_sources-returns known =
+    let bs = known.args.r.now.bytes in
+    let f = sourceOfByte known.args.r.now in
+    let inv = known.loop-j.invariant in
+    let ge : length bs ≤ known.loop-j.j =
+        subst (λ n. n ≤ known.loop-j.j) known.len.ensures.value known.loop-j-test.is in
+    let eq : known.loop-j.j ≡ length bs = le_antisymm inv.0 ge in
+    known.end-out
+      ∙ inv.1
+      ∙ ap (λ t. known.args.out.old ++ map f t)
+          (ap (λ k. take k bs) eq ∙ take-length bs)
+
+pub sources-loop-i-preserved {𝓁} : sources-loop-i-preserved-goal {𝓁}
+sources-loop-i-preserved known =
+    let rs = known.args.rs.now in
+    let i = known.loop-i.i in
+    let r = known.element-rs.value in
+    let inv = known.loop-i.invariant in
+    let lt : i < length rs = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let r-eq : r ≡ get_or rs i r =
+        some-inj (sym known.element-rs.is ∙ get_elem?-eq-get_or rs r lt) in
+    let i-eq : known.i.result ≡ suc i = known.i.is ∙ add-one-eq-suc i in
+    (subst (λ k. k ≤ length rs) (sym i-eq) lt,
+     known.push_run_sources.ensures.value
+       ∙ ap (λ t. t ++ source r) inv.1
+       ∙ ap (λ t. sourceList (take i rs) ++ t) (sym (append-nil (source r)))
+       ∙ sym (sources-append (take i rs) [ r ])
+       ∙ ap (λ t. sourceList (take i rs ++ [ t ])) r-eq
+       ∙ ap sourceList (sym (take-suc rs i r lt))
+       ∙ ap (λ k. sourceList (take k rs)) (sym i-eq))
+
+pub sources-returns {𝓁} : sources-returns-goal {𝓁}
+sources-returns known =
+    let rs = known.args.rs.now in
+    let inv = known.loop-i.invariant in
+    let ge : length rs ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    let eq : known.loop-i.i ≡ length rs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap sourceList (ap (λ k. take k rs) eq ∙ take-length rs)
+
+ext_get_elem? : {A : Type 0} (s t : List A)
+    → length s ≡ length t
+    → ((k : ℕ) → k < length s → get_elem? s k ≡ get_elem? t k)
+    → s ≡ t
+ext_get_elem? [] [] _ _ = refl
+ext_get_elem? [] (y ∷ ys) e _ = absurd (suc-ne-zero (length ys) (sym e))
+ext_get_elem? (x ∷ xs) [] e _ = absurd (suc-ne-zero (length xs) e)
+ext_get_elem? (x ∷ xs) (y ∷ ys) e h =
+    λ i. some-inj {x = x} (h zero (zero-lt-suc (length xs))) i
+       ∷ ext_get_elem? xs ys (suc_inj e) (λ k lt. h (suc k) (suc-le-suc lt)) i
+
+get_elem?-take : {A : Type 0} (n : ℕ) (l : List A) (k : ℕ)
+    → k < n → get_elem? (take n l) k ≡ get_elem? l k
+get_elem?-take zero _ _ h = absurd (not-suc-le-zero h)
+get_elem?-take (suc n) [] _ _ = refl
+get_elem?-take (suc n) (x ∷ xs) zero _ = refl
+get_elem?-take (suc n) (x ∷ xs) (suc k) h = get_elem?-take n xs k (le_of_suc-le-suc h)
+
+get_elem?-drop : {A : Type 0} (n : ℕ) (l : List A) (k : ℕ)
+    → get_elem? (drop n l) k ≡ get_elem? l (n + k)
+get_elem?-drop zero l k = ap (get_elem? l) (sym (zero-add k))
+get_elem?-drop (suc n) [] k = refl
+get_elem?-drop (suc n) (x ∷ xs) k =
+    get_elem?-drop n xs k ∙ ap (get_elem? (x ∷ xs)) (sym (suc-add n k))
+
+pub sources_eq-returns {𝓁} : sources_eq-returns-goal {𝓁}
+sources_eq-returns known _ =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let len-ab : length a ≡ length b =
+        sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value in
+    let ge : length a ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len-3.ensures.value known.loop-i-test.is in
+    let i-eq : known.loop-i.i ≡ length a = le_antisymm inv.0 ge in
+    ext_get_elem? a b len-ab
+      (λ k lt. inv.1 k (subst (λ n. k < n) (sym i-eq) lt))
+
+pub slice_sources_eq-returns {𝓁} : slice_sources_eq-returns-goal {𝓁}
+slice_sources_eq-returns known _ =
+    let a = known.args.a.now in
+    let body = known.args.body.now in
+    let first = known.args.first in
+    let last = known.args.last in
+    let inv = known.loop-i.invariant in
+    let len-a : length a ≡ last - first =
+        sym known.len.ensures.value ∙ known.if-len-last.is in
+    let ge : length a ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len-2.ensures.value known.loop-i-test.is in
+    let i-eq : known.loop-i.i ≡ length a = le_antisymm inv.0 ge in
+    let le-drop : last - first ≤ length (drop first body) =
+        subst (λ m. last - first ≤ m) (sym (length-drop first body)) (grind_qf) in
+    let len-rhs : length (take (last - first) (drop first body)) ≡ last - first =
+        length-take_of_le (last - first) (drop first body) le-drop in
+    ext_get_elem? a (take (last - first) (drop first body)) (len-a ∙ sym len-rhs)
+      (λ k lt.
+        let k-lt-n : k < last - first = subst (λ n. k < n) len-a lt in
+        let k-lt-i : k < known.loop-i.i = subst (λ n. k < n) (sym i-eq) lt in
+        inv.1 k k-lt-i
+          ∙ sym (get_elem?-drop first body k)
+          ∙ sym (get_elem?-take (last - first) (drop first body) k k-lt-n))
+
+minZ-of-lt : (acc x : ℤ) → x <ℤ acc → minZ acc x ≡ x
+minZ-of-lt acc x h = grind_qf
+
+minZ-of-le : (acc x : ℤ) → acc ≤ℤ x → minZ acc x ≡ acc
+minZ-of-le acc x h = grind_qf
+
+maxZ-of-lt : (acc x : ℤ) → acc <ℤ x → maxZ acc x ≡ x
+maxZ-of-lt acc x h = grind_qf
+
+maxZ-of-le : (acc x : ℤ) → x ≤ℤ acc → maxZ acc x ≡ acc
+maxZ-of-le acc x h = grind_qf
+
+foldGlyphTop-append : (r : Run-Value) (acc : ℤ) (xs ys : List Glyph-Value)
+    → foldGlyphTop r acc (xs ++ ys) ≡ foldGlyphTop r (foldGlyphTop r acc xs) ys
+foldGlyphTop-append r acc [] ys = refl
+foldGlyphTop-append r acc (g ∷ gs) ys = foldGlyphTop-append r (glyphTopStep r acc g) gs ys
+
+foldGlyphBottom-append : (r : Run-Value) (acc : ℤ) (xs ys : List Glyph-Value)
+    → foldGlyphBottom r acc (xs ++ ys) ≡ foldGlyphBottom r (foldGlyphBottom r acc xs) ys
+foldGlyphBottom-append r acc [] ys = refl
+foldGlyphBottom-append r acc (g ∷ gs) ys = foldGlyphBottom-append r (glyphBottomStep r acc g) gs ys
+
+runsTop-append : (xs ys : List Run-Value) (acc : ℤ)
+    → runsTop (xs ++ ys) acc ≡ runsTop ys (runsTop xs acc)
+runsTop-append [] ys acc = refl
+runsTop-append (r ∷ rs) ys acc = runsTop-append rs ys (foldGlyphTop r acc r.glyphs)
+
+runsBottom-append : (xs ys : List Run-Value) (acc : ℤ)
+    → runsBottom (xs ++ ys) acc ≡ runsBottom ys (runsBottom xs acc)
+runsBottom-append [] ys acc = refl
+runsBottom-append (r ∷ rs) ys acc = runsBottom-append rs ys (foldGlyphBottom r acc r.glyphs)
+
+pub run_top-loop-j-preserved {𝓁} : run_top-loop-j-preserved-goal {𝓁}
+run_top-loop-j-preserved known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let j = known.loop-j.j in
+    let g = known.element-value.value in
+    let fb = known.args.fallback in
+    let inv = known.loop-j.invariant in
+    let lt : j < length gs = subst (λ n. j < n) known.len.ensures.value known.loop-j-test.is in
+    let elem : get_elem? gs j ≡ some g =
+        subst (λ xs. get_elem? xs j ≡ some g) known.deref-g.ensures.value known.element-value.is in
+    let g-eq : g ≡ get_or gs j g = some-inj (sym elem ∙ get_elem?-eq-get_or gs g lt) in
+    let j-eq : known.j.result ≡ suc j = known.j.is ∙ add-one-eq-suc j in
+    let step-eq : known.match-units.acc ≡ glyphTopStep r known.loop-j.acc g =
+        elim known.match-units.branch
+          [ inl noneW ↦
+              noneW.acc-is ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some b ↦ minZ known.loop-j.acc (glyphBox r g b).top ]) (sym noneW.in-None.is)
+          | inr someW ↦
+              let b = someW.in-Some.field-0 in
+              let top-eq : someW.glyph_box-top.result.top ≡ (glyphBox r g b).top =
+                  ap (λ box. box.top) someW.glyph_box-top.ensures.value in
+              let min-eq : someW.if-top-acc.acc ≡ minZ known.loop-j.acc (glyphBox r g b).top =
+                  elim someW.if-top-acc.branch
+                    [ inl ltW ↦
+                        ltW.acc-is
+                          ∙ top-eq
+                          ∙ sym (minZ-of-lt known.loop-j.acc (glyphBox r g b).top
+                              (subst (λ t. t <ℤ known.loop-j.acc) top-eq ltW.if-top-acc.is))
+                    | inr geW ↦
+                        geW.acc-is
+                          ∙ sym (minZ-of-le known.loop-j.acc (glyphBox r g b).top
+                              (subst (λ t. known.loop-j.acc ≤ℤ t) top-eq geW.if-top-acc.is)) ] in
+              someW.acc-is
+                ∙ min-eq
+                ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some bx ↦ minZ known.loop-j.acc (glyphBox r g bx).top ]) (sym someW.in-Some.is) ] in
+    (subst (λ k. k ≤ length gs) (sym j-eq) lt,
+     step-eq
+       ∙ ap (λ a. glyphTopStep r a g) inv.1
+       ∙ sym (foldGlyphTop-append r fb (take j gs) [ g ])
+       ∙ ap (λ t. foldGlyphTop r fb (take j gs ++ [ t ])) g-eq
+       ∙ ap (foldGlyphTop r fb) (sym (take-suc gs j g lt))
+       ∙ ap (λ k. foldGlyphTop r fb (take k gs)) (sym j-eq))
+
+pub run_top-returns {𝓁} : run_top-returns-goal {𝓁}
+run_top-returns known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let fb = known.args.fallback in
+    let inv = known.loop-j.invariant in
+    let ge : length gs ≤ known.loop-j.j =
+        subst (λ n. n ≤ known.loop-j.j) known.len.ensures.value known.loop-j-test.is in
+    let eq : known.loop-j.j ≡ length gs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (foldGlyphTop r fb) (ap (λ k. take k gs) eq ∙ take-length gs)
+
+pub runs_top-loop-i-preserved {𝓁} : runs_top-loop-i-preserved-goal {𝓁}
+runs_top-loop-i-preserved known =
+    let rs = known.args.rs.now in
+    let i = known.loop-i.i in
+    let r = known.element-rs.value in
+    let fb = known.args.fallback in
+    let inv = known.loop-i.invariant in
+    let lt : i < length rs = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let r-eq : r ≡ get_or rs i r =
+        some-inj (sym known.element-rs.is ∙ get_elem?-eq-get_or rs r lt) in
+    let i-eq : known.i.result ≡ suc i = known.i.is ∙ add-one-eq-suc i in
+    (subst (λ k. k ≤ length rs) (sym i-eq) lt,
+     known.run_top-acc.ensures.value
+       ∙ ap (λ a. foldGlyphTop r a r.glyphs) inv.1
+       ∙ sym (runsTop-append (take i rs) [ r ] fb)
+       ∙ ap (λ t. runsTop (take i rs ++ [ t ]) fb) r-eq
+       ∙ ap (λ xs. runsTop xs fb) (sym (take-suc rs i r lt))
+       ∙ ap (λ k. runsTop (take k rs) fb) (sym i-eq))
+
+pub runs_top-returns {𝓁} : runs_top-returns-goal {𝓁}
+runs_top-returns known =
+    let rs = known.args.rs.now in
+    let fb = known.args.fallback in
+    let inv = known.loop-i.invariant in
+    let ge : length rs ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    let eq : known.loop-i.i ≡ length rs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (λ xs. runsTop xs fb) (ap (λ k. take k rs) eq ∙ take-length rs)
+
+pub run_bottom-loop-j-preserved {𝓁} : run_bottom-loop-j-preserved-goal {𝓁}
+run_bottom-loop-j-preserved known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let j = known.loop-j.j in
+    let g = known.element-value.value in
+    let fb = known.args.fallback in
+    let inv = known.loop-j.invariant in
+    let lt : j < length gs = subst (λ n. j < n) known.len.ensures.value known.loop-j-test.is in
+    let elem : get_elem? gs j ≡ some g =
+        subst (λ xs. get_elem? xs j ≡ some g) known.deref-g.ensures.value known.element-value.is in
+    let g-eq : g ≡ get_or gs j g = some-inj (sym elem ∙ get_elem?-eq-get_or gs g lt) in
+    let j-eq : known.j.result ≡ suc j = known.j.is ∙ add-one-eq-suc j in
+    let step-eq : known.match-units.acc ≡ glyphBottomStep r known.loop-j.acc g =
+        elim known.match-units.branch
+          [ inl noneW ↦
+              noneW.acc-is ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some b ↦ maxZ known.loop-j.acc (glyphBox r g b).bottom ]) (sym noneW.in-None.is)
+          | inr someW ↦
+              let b = someW.in-Some.field-0 in
+              let bot-eq : someW.glyph_box-bottom.result.bottom ≡ (glyphBox r g b).bottom =
+                  ap (λ box. box.bottom) someW.glyph_box-bottom.ensures.value in
+              let max-eq : someW.if-bottom-acc.acc ≡ maxZ known.loop-j.acc (glyphBox r g b).bottom =
+                  elim someW.if-bottom-acc.branch
+                    [ inl ltW ↦
+                        ltW.acc-is
+                          ∙ bot-eq
+                          ∙ sym (maxZ-of-lt known.loop-j.acc (glyphBox r g b).bottom
+                              (subst (λ t. known.loop-j.acc <ℤ t) bot-eq ltW.if-bottom-acc.is))
+                    | inr geW ↦
+                        geW.acc-is
+                          ∙ sym (maxZ-of-le known.loop-j.acc (glyphBox r g b).bottom
+                              (subst (λ t. t ≤ℤ known.loop-j.acc) bot-eq geW.if-bottom-acc.is)) ] in
+              someW.acc-is
+                ∙ max-eq
+                ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some bx ↦ maxZ known.loop-j.acc (glyphBox r g bx).bottom ]) (sym someW.in-Some.is) ] in
+    (subst (λ k. k ≤ length gs) (sym j-eq) lt,
+     step-eq
+       ∙ ap (λ a. glyphBottomStep r a g) inv.1
+       ∙ sym (foldGlyphBottom-append r fb (take j gs) [ g ])
+       ∙ ap (λ t. foldGlyphBottom r fb (take j gs ++ [ t ])) g-eq
+       ∙ ap (foldGlyphBottom r fb) (sym (take-suc gs j g lt))
+       ∙ ap (λ k. foldGlyphBottom r fb (take k gs)) (sym j-eq))
+
+pub run_bottom-returns {𝓁} : run_bottom-returns-goal {𝓁}
+run_bottom-returns known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let fb = known.args.fallback in
+    let inv = known.loop-j.invariant in
+    let ge : length gs ≤ known.loop-j.j =
+        subst (λ n. n ≤ known.loop-j.j) known.len.ensures.value known.loop-j-test.is in
+    let eq : known.loop-j.j ≡ length gs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (foldGlyphBottom r fb) (ap (λ k. take k gs) eq ∙ take-length gs)
+
+pub runs_bottom-loop-i-preserved {𝓁} : runs_bottom-loop-i-preserved-goal {𝓁}
+runs_bottom-loop-i-preserved known =
+    let rs = known.args.rs.now in
+    let i = known.loop-i.i in
+    let r = known.element-rs.value in
+    let fb = known.args.fallback in
+    let inv = known.loop-i.invariant in
+    let lt : i < length rs = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let r-eq : r ≡ get_or rs i r =
+        some-inj (sym known.element-rs.is ∙ get_elem?-eq-get_or rs r lt) in
+    let i-eq : known.i.result ≡ suc i = known.i.is ∙ add-one-eq-suc i in
+    (subst (λ k. k ≤ length rs) (sym i-eq) lt,
+     known.run_bottom-acc.ensures.value
+       ∙ ap (λ a. foldGlyphBottom r a r.glyphs) inv.1
+       ∙ sym (runsBottom-append (take i rs) [ r ] fb)
+       ∙ ap (λ t. runsBottom (take i rs ++ [ t ]) fb) r-eq
+       ∙ ap (λ xs. runsBottom xs fb) (sym (take-suc rs i r lt))
+       ∙ ap (λ k. runsBottom (take k rs) fb) (sym i-eq))
+
+pub runs_bottom-returns {𝓁} : runs_bottom-returns-goal {𝓁}
+runs_bottom-returns known =
+    let rs = known.args.rs.now in
+    let fb = known.args.fallback in
+    let inv = known.loop-i.invariant in
+    let ge : length rs ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    let eq : known.loop-i.i ≡ length rs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (λ xs. runsBottom xs fb) (ap (λ k. take k rs) eq ∙ take-length rs)
+
+pub bytes_eq-returns {𝓁} : bytes_eq-returns-goal {𝓁}
+bytes_eq-returns known =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let len-ab : length a ≡ length b =
+        sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value in
+    let ge : length a ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len-3.ensures.value known.loop-i-test.is in
+    let i-eq : known.loop-i.i ≡ length a = le_antisymm inv.0 ge in
+    ((λ _. ext_get_elem? a b len-ab
+      (λ k lt. inv.1 k (subst (λ n. k < n) (sym i-eq) lt))),
+     (λ result-false _. grind_qf))
+
+pub u32s_eq-returns {𝓁} : u32s_eq-returns-goal {𝓁}
+u32s_eq-returns known _ =
+    let a = known.args.a.now in
+    let b = known.args.b.now in
+    let inv = known.loop-i.invariant in
+    let len-ab : length a ≡ length b =
+        sym known.len.ensures.value ∙ known.if-len-len.is ∙ known.len-2.ensures.value in
+    let ge : length a ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len-3.ensures.value known.loop-i-test.is in
+    let i-eq : known.loop-i.i ≡ length a = le_antisymm inv.0 ge in
+    ext_get_elem? a b len-ab
+      (λ k lt. inv.1 k (subst (λ n. k < n) (sym i-eq) lt))
+
+advance-append : (xs ys : List Run-Value) → specsAdvance (xs ++ ys) ≡ specsAdvance xs +ℤ specsAdvance ys
+advance-append [] ys = grind_qf
+advance-append (r ∷ rs) ys =
+    ap (λ t. r.advance +ℤ t) (advance-append rs ys) ∙ grind_qf
+
+pub advance-loop-i-preserved {𝓁} : advance-loop-i-preserved-goal {𝓁}
+advance-loop-i-preserved known =
+    let rs = known.args.rs.now in
+    let i = known.loop-i.i in
+    let r = known.element-rs.value in
+    let inv = known.loop-i.invariant in
+    let lt : i < length rs = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let r-eq : r ≡ get_or rs i r =
+        some-inj (sym known.element-rs.is ∙ get_elem?-eq-get_or rs r lt) in
+    let i-eq : known.i.result ≡ suc i = known.i.is ∙ add-one-eq-suc i in
+    let rok = known.requires i r lt known.element-rs.is in
+    (subst (λ k. k ≤ length rs) (sym i-eq) lt,
+     known.acc.is
+       ∙ ap (λ a. a +ℤ r.advance) inv.1
+       ∙ ap (λ a. specsAdvance (take i rs) +ℤ a) (grind_qf)
+       ∙ sym (advance-append (take i rs) [ r ])
+       ∙ ap (λ t. specsAdvance (take i rs ++ [ t ])) r-eq
+       ∙ ap specsAdvance (sym (take-suc rs i r lt))
+       ∙ ap (λ k. specsAdvance (take k rs)) (sym i-eq),
+     grind_qf,
+     grind_qf)
+
+pub advance-returns {𝓁} : advance-returns-goal {𝓁}
+advance-returns known =
+    let rs = known.args.rs.now in
+    let inv = known.loop-i.invariant in
+    let ge : length rs ≤ known.loop-i.i =
+        subst (λ n. n ≤ known.loop-i.i) known.len.ensures.value known.loop-i-test.is in
+    let eq : known.loop-i.i ≡ length rs = le_antisymm inv.0 ge in
+    (inv.1 ∙ ap specsAdvance (ap (λ k. take k rs) eq ∙ take-length rs),
+     inv.2,
+     subst (λ k. known.loop-i.acc ≤ℤ pos k *ℤ pos 1000000000) eq inv.3)
+
+foldGlyphLeft-append : (r : Run-Value) (acc : ℤ) (xs ys : List Glyph-Value)
+    → foldGlyphLeft r acc (xs ++ ys) ≡ foldGlyphLeft r (foldGlyphLeft r acc xs) ys
+foldGlyphLeft-append r acc [] ys = refl
+foldGlyphLeft-append r acc (g ∷ gs) ys = foldGlyphLeft-append r (glyphLeftStep r acc g) gs ys
+
+foldGlyphRight-append : (r : Run-Value) (acc : ℤ) (xs ys : List Glyph-Value)
+    → foldGlyphRight r acc (xs ++ ys) ≡ foldGlyphRight r (foldGlyphRight r acc xs) ys
+foldGlyphRight-append r acc [] ys = refl
+foldGlyphRight-append r acc (g ∷ gs) ys = foldGlyphRight-append r (glyphRightStep r acc g) gs ys
+
+pub run_left-loop-j-preserved {𝓁} : run_left-loop-j-preserved-goal {𝓁}
+run_left-loop-j-preserved known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let j = known.loop-j.j in
+    let g = known.element-value.value in
+    let fb = r.x in
+    let inv = known.loop-j.invariant in
+    let lt : j < length gs = subst (λ n. j < n) known.len.ensures.value known.loop-j-test.is in
+    let elem : get_elem? gs j ≡ some g =
+        subst (λ xs. get_elem? xs j ≡ some g) known.deref-g.ensures.value known.element-value.is in
+    let g-eq : g ≡ get_or gs j g = some-inj (sym elem ∙ get_elem?-eq-get_or gs g lt) in
+    let j-eq : known.j.result ≡ suc j = known.j.is ∙ add-one-eq-suc j in
+    let step-eq : known.match-units.acc ≡ glyphLeftStep r known.loop-j.acc g =
+        elim known.match-units.branch
+          [ inl noneW ↦
+              noneW.acc-is ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some b ↦ minZ known.loop-j.acc (glyphBox r g b).left ]) (sym noneW.in-None.is)
+          | inr someW ↦
+              let b = someW.in-Some.field-0 in
+              let left-eq : someW.glyph_box-left.result.left ≡ (glyphBox r g b).left =
+                  ap (λ box. box.left) someW.glyph_box-left.ensures.value in
+              let min-eq : someW.if-left-acc.acc ≡ minZ known.loop-j.acc (glyphBox r g b).left =
+                  elim someW.if-left-acc.branch
+                    [ inl ltW ↦
+                        ltW.acc-is
+                          ∙ left-eq
+                          ∙ sym (minZ-of-lt known.loop-j.acc (glyphBox r g b).left
+                              (subst (λ t. t <ℤ known.loop-j.acc) left-eq ltW.if-left-acc.is))
+                    | inr geW ↦
+                        geW.acc-is
+                          ∙ sym (minZ-of-le known.loop-j.acc (glyphBox r g b).left
+                              (subst (λ t. known.loop-j.acc ≤ℤ t) left-eq geW.if-left-acc.is)) ] in
+              someW.acc-is
+                ∙ min-eq
+                ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some bx ↦ minZ known.loop-j.acc (glyphBox r g bx).left ]) (sym someW.in-Some.is) ] in
+    (subst (λ k. k ≤ length gs) (sym j-eq) lt,
+     step-eq
+       ∙ ap (λ a. glyphLeftStep r a g) inv.1
+       ∙ sym (foldGlyphLeft-append r fb (take j gs) [ g ])
+       ∙ ap (λ t. foldGlyphLeft r fb (take j gs ++ [ t ])) g-eq
+       ∙ ap (foldGlyphLeft r fb) (sym (take-suc gs j g lt))
+       ∙ ap (λ k. foldGlyphLeft r fb (take k gs)) (sym j-eq))
+
+pub run_left-returns {𝓁} : run_left-returns-goal {𝓁}
+run_left-returns known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let fb = r.x in
+    let inv = known.loop-j.invariant in
+    let ge : length gs ≤ known.loop-j.j =
+        subst (λ n. n ≤ known.loop-j.j) known.len.ensures.value known.loop-j-test.is in
+    let eq : known.loop-j.j ≡ length gs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (foldGlyphLeft r fb) (ap (λ k. take k gs) eq ∙ take-length gs)
+
+pub run_right-loop-j-preserved {𝓁} : run_right-loop-j-preserved-goal {𝓁}
+run_right-loop-j-preserved known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let j = known.loop-j.j in
+    let g = known.element-value.value in
+    let fb = r.x +ℤ r.advance in
+    let inv = known.loop-j.invariant in
+    let lt : j < length gs = subst (λ n. j < n) known.len.ensures.value known.loop-j-test.is in
+    let elem : get_elem? gs j ≡ some g =
+        subst (λ xs. get_elem? xs j ≡ some g) known.deref-g.ensures.value known.element-value.is in
+    let g-eq : g ≡ get_or gs j g = some-inj (sym elem ∙ get_elem?-eq-get_or gs g lt) in
+    let j-eq : known.j.result ≡ suc j = known.j.is ∙ add-one-eq-suc j in
+    let step-eq : known.match-units.acc ≡ glyphRightStep r known.loop-j.acc g =
+        elim known.match-units.branch
+          [ inl noneW ↦
+              noneW.acc-is ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some b ↦ maxZ known.loop-j.acc (glyphBox r g b).right ]) (sym noneW.in-None.is)
+          | inr someW ↦
+              let b = someW.in-Some.field-0 in
+              let right-eq : someW.glyph_box-right.result.right ≡ (glyphBox r g b).right =
+                  ap (λ box. box.right) someW.glyph_box-right.ensures.value in
+              let max-eq : someW.if-right-acc.acc ≡ maxZ known.loop-j.acc (glyphBox r g b).right =
+                  elim someW.if-right-acc.branch
+                    [ inl ltW ↦
+                        ltW.acc-is
+                          ∙ right-eq
+                          ∙ sym (maxZ-of-lt known.loop-j.acc (glyphBox r g b).right
+                              (subst (λ t. known.loop-j.acc <ℤ t) right-eq ltW.if-right-acc.is))
+                    | inr geW ↦
+                        geW.acc-is
+                          ∙ sym (maxZ-of-le known.loop-j.acc (glyphBox r g b).right
+                              (subst (λ t. t ≤ℤ known.loop-j.acc) right-eq geW.if-right-acc.is)) ] in
+              someW.acc-is
+                ∙ max-eq
+                ∙ ap (λ u. elim u [ none ↦ known.loop-j.acc | some bx ↦ maxZ known.loop-j.acc (glyphBox r g bx).right ]) (sym someW.in-Some.is) ] in
+    (subst (λ k. k ≤ length gs) (sym j-eq) lt,
+     step-eq
+       ∙ ap (λ a. glyphRightStep r a g) inv.1
+       ∙ sym (foldGlyphRight-append r fb (take j gs) [ g ])
+       ∙ ap (λ t. foldGlyphRight r fb (take j gs ++ [ t ])) g-eq
+       ∙ ap (foldGlyphRight r fb) (sym (take-suc gs j g lt))
+       ∙ ap (λ k. foldGlyphRight r fb (take k gs)) (sym j-eq))
+
+pub run_right-returns {𝓁} : run_right-returns-goal {𝓁}
+run_right-returns known =
+    let r = known.args.r.now in
+    let gs = r.glyphs in
+    let fb = r.x +ℤ r.advance in
+    let inv = known.loop-j.invariant in
+    let ge : length gs ≤ known.loop-j.j =
+        subst (λ n. n ≤ known.loop-j.j) known.len.ensures.value known.loop-j-test.is in
+    let eq : known.loop-j.j ≡ length gs = le_antisymm inv.0 ge in
+    inv.1 ∙ ap (foldGlyphRight r fb) (ap (λ k. take k gs) eq ∙ take-length gs)
+
+pub block_markers_clear-prove {𝓁} : block_markers_clear-prove-goal {𝓁}
+block_markers_clear-prove known =
+    let lt = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    let elem = subst (λ xs. get_elem? xs known.loop-i.i ≡ some known.element-value.value)
+                     known.deref-l.ensures.value known.element-value.is in
+    known.requires.0 known.loop-i.i known.element-value.value lt elem
+
+pub block_lines_policy-prove {𝓁} : block_lines_policy-prove-goal {𝓁}
+block_lines_policy-prove known =
+    let lt = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    let elem = subst (λ xs. get_elem? xs known.loop-i.i ≡ some known.element-value.value)
+                     known.deref-l.ensures.value known.element-value.is in
+    known.requires.1.0 known.loop-i.i known.element-value.value lt elem
+
+pub block_row_gap_valid-prove {𝓁} : block_row_gap_valid-prove-goal {𝓁}
+block_row_gap_valid-prove known =
+    let lt-i = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    let elem-l = subst (λ xs. get_elem? xs known.loop-i.i ≡ some known.element-value.value)
+                       known.deref-l.ensures.value known.element-value.is in
+    let line-ok = known.requires.0 known.loop-i.i known.element-value.value lt-i elem-l in
+    let lt-j = subst (λ n. known.loop-j.j < n) known.len-2.ensures.value known.loop-j-test.is in
+    let elem-a = subst (λ xs. get_elem? xs known.loop-j.j ≡ some known.element-value-2.value)
+                       known.deref-a.ensures.value known.element-value-2.is in
+    line-ok known.loop-j.j known.element-value-2.value lt-j elem-a
+
+pub block_row_gap_valid-prove-2 {𝓁} : block_row_gap_valid-prove-2-goal {𝓁}
+block_row_gap_valid-prove-2 known =
+    let lt-k = subst (λ n. known.loop-k.k < n) known.len-3.ensures.value known.loop-k-test.is in
+    let elem-r = subst (λ xs. get_elem? xs known.loop-k.k ≡ some known.element-value-3.value)
+                       known.deref-r.ensures.value known.element-value-3.is in
+    known.requires.2 known.loop-k.k known.element-value-3.value lt-k elem-r
+
+pub header_pairs_valid-prove {𝓁} : header_pairs_valid-prove-goal {𝓁}
+header_pairs_valid-prove known =
+    let lt = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    known.requires known.loop-i.i known.element-hs.value lt known.element-hs.is
+
+pub header_pairs_valid-prove-then-i-len {𝓁} : header_pairs_valid-prove-then-i-len-goal {𝓁}
+header_pairs_valid-prove-then-i-len known =
+    let lt = subst (λ n. known.loop-i.i + 1 < n) known.len-2.ensures.value known.if-i-len.is in
+    known.requires (known.loop-i.i + 1) known.element-hs-2.value lt known.element-hs-2.is
+
+pub check_all_blocks-prove {𝓁} : check_all_blocks-prove-goal {𝓁}
+check_all_blocks-prove known =
+    let lt = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    let elem = subst (λ xs. get_elem? xs known.loop-i.i ≡ some known.element-value.value)
+                     known.deref-b.ensures.value known.element-value.is in
+    known.requires.1.0 known.loop-i.i known.element-value.value lt elem
+
+pub check_all_header-prove {𝓁} : check_all_header-prove-goal {𝓁}
+check_all_header-prove known =
+    let lt = subst (λ n. known.loop-i.i < n) known.len.ensures.value known.loop-i-test.is in
+    let elem = subst (λ xs. get_elem? xs known.loop-i.i ≡ some known.element-value.value)
+                     known.deref-h.ensures.value known.element-value.is in
+    known.requires.1.1 known.loop-i.i known.element-value.value lt elem
+
+-- The new prefix consists of the old prefix and the index just visited.
+next-index-cases : (k i : ℕ) → k < i + 1 → (k < i) ⊎ (k ≡ i)
+next-index-cases k i lt = grind_qf
+
+abbrev block-at : Option Block-Value → (Block-Value → Type 0) → Type 0
+block-at slot fact = elim slot [ none ↦ ⊥ | some block ↦ fact block ]
+
+pub page_groups_contiguous-loop-i-preserved {𝓁} : page_groups_contiguous-loop-i-preserved-goal {𝓁}
+page_groups_contiguous-loop-i-preserved known =
+    let bs = known.args.bs.now in
+    let i = known.loop-i.i in
+    let a = known.element-bs.value in
+    let i-lt = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let i-limit = subst (λ n. n ≤ length bs) (sym (known.i.is ∙ add-one-eq-suc i)) i-lt in
+    (i-limit, λ k j l k-limit k-j j-l l-limit.
+      elim (next-index-cases k i (subst (λ n. k < n) known.i.is k-limit))
+        [ inl earlier ↦ known.loop-i.invariant.1 k j l earlier k-j j-l l-limit
+        | inr current ↦
+            let a-at = ap (get_elem? bs) current ∙ known.element-bs.is in
+            let j-limit : j < length bs = omega (j-l, l-limit) in
+            let mid = get_or bs j a in
+            let b = get_or bs l a in
+            let mid-at = get_elem?-eq-get_or bs a j-limit in
+            let b-at = get_elem?-eq-get_or bs a l-limit in
+            let holds : (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) →
+                mid.spec.page_group ≡ a.spec.page_group =
+              elim known.if-len-ne0.branch
+                [ inl scanned ↦
+                    let stop = subst (λ n. n ≤ scanned.loop-j.j)
+                      scanned.len-then-len-ne0.ensures.value scanned.loop-j-test.is in
+                    let j-scanned : j < scanned.loop-j.j = omega (j-limit, stop) in
+                    let i-j = subst (λ n. n < j) current k-j in
+                    let pairs = scanned.loop-j.invariant.2 j l i-j j-scanned j-l l-limit in
+                    let row = subst (λ slot. block-at slot (λ m. block-at (get_elem? bs l)
+                      (λ x. (a.spec.page_group ≡ x.spec.page_group) → m.spec.page_group ≡ a.spec.page_group))) mid-at pairs in
+                    λ _ equal. subst (λ slot. block-at slot
+                      (λ x. (a.spec.page_group ≡ x.spec.page_group) → mid.spec.page_group ≡ a.spec.page_group)) b-at row equal
+                | inr empty ↦ λ nonempty _.
+                    let len-zero = sym known.len-2.ensures.value ∙ empty.if-len-ne0.is in
+                    absurd (not-suc-le-zero (subst (λ n. 0 < n) len-zero nonempty)) ] in
+            subst (λ at-k. block-at at-k (λ x. block-at (get_elem? bs j) (λ m.
+              block-at (get_elem? bs l) (λ y. (0 < length x.spec.page_group) →
+                (x.spec.page_group ≡ y.spec.page_group) → m.spec.page_group ≡ x.spec.page_group)))) (sym a-at)
+              (subst (λ at-j. block-at at-j (λ m. block-at (get_elem? bs l) (λ y.
+                (0 < length a.spec.page_group) → (a.spec.page_group ≡ y.spec.page_group) →
+                m.spec.page_group ≡ a.spec.page_group))) (sym mid-at)
+                (subst (λ at-l. block-at at-l (λ y. (0 < length a.spec.page_group) →
+                  (a.spec.page_group ≡ y.spec.page_group) → mid.spec.page_group ≡ a.spec.page_group)) (sym b-at) holds)) ])
+
+pub page_groups_same_page-loop-i-preserved {𝓁} : page_groups_same_page-loop-i-preserved-goal {𝓁}
+page_groups_same_page-loop-i-preserved known =
+    let bs = known.args.bs.now in
+    let i = known.loop-i.i in
+    let a = known.element-bs.value in
+    let i-lt = subst (λ n. i < n) known.len.ensures.value known.loop-i-test.is in
+    let i-limit = subst (λ n. n ≤ length bs) (sym (known.i.is ∙ add-one-eq-suc i)) i-lt in
+    (i-limit, λ k j k-limit j-limit.
+      elim (next-index-cases k i (subst (λ n. k < n) known.i.is k-limit))
+        [ inl earlier ↦ known.loop-i.invariant.1 k j earlier j-limit
+        | inr current ↦
+            let a-at = ap (get_elem? bs) current ∙ known.element-bs.is in
+            let b = get_or bs j a in
+            let b-at = get_elem?-eq-get_or bs a j-limit in
+            let holds : (0 < length a.spec.page_group) → (a.spec.page_group ≡ b.spec.page_group) → a.page ≡ b.page =
+              elim known.if-len-ne0.branch
+                [ inl scanned ↦
+                    let stop = subst (λ n. n ≤ scanned.loop-j.j)
+                      scanned.len-then-len-ne0.ensures.value scanned.loop-j-test.is in
+                    let j-scanned : j < scanned.loop-j.j = omega (j-limit, stop) in
+                    λ _ equal. subst (λ slot. block-at slot (λ x.
+                      (a.spec.page_group ≡ x.spec.page_group) → a.page ≡ x.page))
+                      b-at (scanned.loop-j.invariant.1 j j-scanned) equal
+                | inr empty ↦ λ nonempty _.
+                    let len-zero = sym known.len-2.ensures.value ∙ empty.if-len-ne0.is in
+                    absurd (not-suc-le-zero (subst (λ n. 0 < n) len-zero nonempty)) ] in
+            subst (λ at-k. block-at at-k (λ x. block-at (get_elem? bs j) (λ y.
+              (0 < length x.spec.page_group) → (x.spec.page_group ≡ y.spec.page_group) → x.page ≡ y.page))) (sym a-at)
+              (subst (λ at-j. block-at at-j (λ y. (0 < length a.spec.page_group) →
+                (a.spec.page_group ≡ y.spec.page_group) → a.page ≡ y.page)) (sym b-at) holds) ])

@@ -1,0 +1,1829 @@
+//! Resume layout acceptance model and checker, written in Rattle.
+//!
+//! This is the Rattle replacement for the Lean `ResumeVerify` package of
+//! `resume-gen`. The goal is to prove the checker once, for every input, with
+//! a contract such as `ensures { result ≡ true → specs.valid input.now }`, and
+//! then run the proved binary per document instead of reducing a per-document
+//! Lean certificate in the kernel.
+//!
+//! Coordinates are integer 1/4096 PDF-point grid units, as in `resume-gen`.
+//! Subtracting, multiplying and comparing grid units can overflow `i32`
+//! (page dimensions reach 5,898,240), so the model uses `i64`.
+//!
+//! Slice 1 (this file, `specs/Lib.antt`): geometry and source-independent
+//! predicates — box containment, glyph ink boxes, cluster chains, run, line
+//! and line-separation validity over slices of `Glyph`, `Run` and `Line`.
+//! The policy predicates (`profileValid`, `blockValid`, `headerValid`,
+//! `pageGroupsValid`, `sequenceValid`) and the JSON input follow.
+
+#![targets("x86_64-linux")]
+
+ghost { from native.List use length, get_elem?, take, drop };
+
+
+/// The layout profile, mirroring `ResumeVerify.Model.Profile`.
+#[derive(Drop, Clone, Copy)]
+pub struct Profile {
+    pub width: i64,
+    pub height: i64,
+    pub margin: i64,
+    pub body_size: i64,
+    pub heading_size: i64,
+    pub leading: i64,
+    pub block_gap: i64,
+    pub section_gap: i64,
+    pub row_gap: i64,
+    pub header_height: i64,
+    pub header_leading: i64,
+    pub repeat_header: bool,
+    pub indent: i64,
+    pub marker_width: i64,
+    pub marker_gap: i64,
+    pub label_gap: i64,
+    pub max_pages: u32,
+    pub vertical_margin: i64,
+    pub line_ascent: Option<i64>,
+    pub line_descent: Option<i64>,
+    pub header_baseline: i64,
+    pub paragraph_gap: i64,
+    pub section_tail: i64,
+    pub left_inset: i64,
+    pub right_inset: i64,
+    pub rule_offset: i64,
+    pub rule_thickness: i64,
+    pub header_rule: Option<i64>,
+    pub header_rule_thickness: i64,
+}
+
+/// 0.5 in at 4096 grid units per point.
+pub const MIN_MARGIN: i64 = 147456;
+
+/// `lo <= x <= hi`.
+pub fn in_bounds(x: i64, lo: i64, hi: i64) -> bool
+    ensures { result ≡ specs.inBounds x lo hi }
+{
+    lo <= x && x <= hi
+}
+
+/// A profile optional value, when present, lies in `0..=589824`.
+pub fn option_in_bounds(v: Option<i64>) -> bool
+    ensures { result ≡ specs.optionInBounds v }
+{
+    match v {
+        None => true,
+        Some(x) => 0 <= x && x <= 589824,
+    }
+}
+
+/// Pages and margins of `ResumeVerify.profileValid`.
+pub fn profile_pages(p: &Profile) -> bool
+    ensures { result ≡ specs.profilePages p.now }
+{
+    in_bounds(p.width, 589824, 5898240)
+        && in_bounds(p.height, 589824, 5898240)
+        && p.margin >= MIN_MARGIN
+        && (p.margin as i128) * 2 < (p.width as i128)
+        && ((p.vertical_margin as i128) * 2 + (p.header_height as i128) < (p.height as i128))
+        && p.max_pages > 0
+        && p.max_pages <= 20
+}
+
+/// Text sizes and leading relations.
+pub fn profile_sizes(p: &Profile) -> bool
+    ensures { result ≡ specs.profileSizes p.now }
+{
+    p.body_size >= 40960
+        && p.body_size <= 98304
+        && p.body_size <= p.heading_size
+        && p.heading_size <= 147456
+        && p.body_size <= p.leading
+        && p.leading <= 196608
+        && p.body_size <= p.header_leading
+        && p.header_leading <= 196608
+        && in_bounds(p.marker_width, 4096, 32768)
+}
+
+/// Gaps and spacing fields.
+pub fn profile_gaps(p: &Profile) -> bool
+    ensures { result ≡ specs.profileGaps p.now }
+{
+    in_bounds(p.block_gap, 0, 589824)
+        && in_bounds(p.section_gap, 0, 589824)
+        && in_bounds(p.row_gap, 0, 589824)
+        && in_bounds(p.header_height, 0, 589824)
+        && in_bounds(p.indent, 0, 589824)
+        && in_bounds(p.marker_width, 0, 589824)
+        && in_bounds(p.marker_gap, 0, 589824)
+        && in_bounds(p.label_gap, 0, 589824)
+}
+
+/// The optional values and the header/paragraph geometry.
+pub fn profile_options(p: &Profile) -> bool
+    ensures { result ≡ specs.profileOptions p.now }
+{
+    in_bounds(p.vertical_margin, MIN_MARGIN, 589824)
+        && option_in_bounds(p.line_ascent)
+        && option_in_bounds(p.line_descent)
+        && option_in_bounds(p.header_rule)
+        && in_bounds(p.header_baseline, 0, 589824)
+        && in_bounds(p.paragraph_gap, 0, 589824)
+        && in_bounds(p.section_tail, 0, 589824)
+}
+
+/// Insets, rules and the text column.
+pub fn profile_insets(p: &Profile) -> bool
+    ensures { result ≡ specs.profileInsets p.now }
+{
+    in_bounds(p.left_inset, 0, 589824)
+        && in_bounds(p.right_inset, 0, 589824)
+        && in_bounds(p.rule_offset, 0, 589824)
+        && in_bounds(p.rule_thickness, 0, 589824)
+        && in_bounds(p.header_rule_thickness, 0, 589824)
+        && ((p.margin as i128) + (p.left_inset as i128)
+            < (p.width as i128) - (p.margin as i128) - (p.right_inset as i128))
+}
+
+/// `ResumeVerify.profileValid`: the page/profile ranges and relations.
+pub fn profile_valid(p: &Profile) -> bool
+    ensures { result ≡ specs.profileValid p.now }
+{
+    profile_pages(p) && profile_sizes(p) && profile_gaps(p) && profile_options(p) && profile_insets(p)
+}
+
+/// One source byte with its style: the UTF-8 byte, the face index, and the
+/// small-annotation and small-cap flags. (The Lean `Source` element: a
+/// `(byte, face, small, smallCaps)` tuple.)
+#[derive(Drop, Clone, Copy)]
+pub struct SourceByte {
+    pub byte: u8,
+    pub face: u32,
+    pub small: bool,
+    pub small_caps: bool,
+}
+
+/// The block-level layout request, mirroring `ResumeVerify.Model.Spec`.
+#[derive(Drop, Clone)]
+pub struct Spec {
+    pub id: String,
+    /// section=0, row=1, compact=2, paragraph=3, bullet=4
+    pub kind: u32,
+    pub body: Vec<SourceByte>,
+    pub label: Vec<SourceByte>,
+    pub right: Vec<SourceByte>,
+    pub required_breaks: Vec<u32>,
+    pub min_lines: u32,
+    pub max_lines: u32,
+    pub keep_next: bool,
+    pub paragraph_before: bool,
+    pub space_after: i64,
+    pub page_group: String,
+}
+
+/// One placed block, mirroring `ResumeVerify.Model.Block`.
+#[derive(Drop, Clone)]
+pub struct Block {
+    pub spec: Spec,
+    pub id: String,
+    pub page: u32,
+    pub region: Box,
+    pub lines: Vec<Line>,
+    pub label_runs: Vec<Run>,
+    pub right: Vec<Run>,
+    pub markers: Vec<Box>,
+    pub rules: Vec<Box>,
+}
+
+/// A header text, mirroring `ResumeVerify.Model.HeaderSpec`.
+#[derive(Drop, Clone)]
+pub struct HeaderSpec {
+    pub cell: u32,
+    pub line: u32,
+    pub source: Vec<SourceByte>,
+}
+
+/// One placed header line, mirroring `ResumeVerify.Model.HeaderLine`.
+#[derive(Drop, Clone)]
+pub struct HeaderLine {
+    pub spec_index: u32,
+    pub page: u32,
+    pub cell: u32,
+    pub line: u32,
+    pub region: Box,
+    pub runs: Vec<Run>,
+    pub rules: Vec<Box>,
+}
+
+/// The whole document as the checker sees it, mirroring
+/// `ResumeVerify.Model.Input`.
+#[derive(Drop, Clone)]
+pub struct Input {
+    pub profile: Profile,
+    pub pages: u32,
+    pub expected: Vec<Spec>,
+    pub blocks: Vec<Block>,
+    pub header_specs: Vec<HeaderSpec>,
+    pub header: Vec<HeaderLine>,
+}
+
+/// An axis-aligned rectangle: `right` and `bottom` are exclusive edges.
+#[derive(Drop, Clone, Copy)]
+pub struct Box {
+    pub left: i64,
+    pub top: i64,
+    pub right: i64,
+    pub bottom: i64,
+}
+
+/// One shaped glyph: its id, the UTF-8 byte range of the source text it maps
+/// to, its position inside the run's shaped fragment, and the optional
+/// outline bounds of the pinned 1000-UPEM face.
+#[derive(Drop, Clone, Copy)]
+pub struct Glyph {
+    pub id: u32,
+    pub first: u32,
+    pub last: u32,
+    pub x: i64,
+    pub y: i64,
+    pub units: Option<Box>,
+}
+
+/// One shaped run of text: position, face, size, advance, source bytes,
+/// glyphs and the small-annotation / small-caps flags.
+#[derive(Drop, Clone)]
+pub struct Run {
+    pub x: i64,
+    pub y: i64,
+    pub face: u32,
+    pub size: i64,
+    pub advance: i64,
+    pub bytes: Vec<u8>,
+    pub glyphs: Vec<Glyph>,
+    pub small: bool,
+    pub small_caps: bool,
+}
+
+/// One placed line: source byte range, origin and baseline, and its runs.
+#[derive(Drop, Clone)]
+pub struct Line {
+    pub first: u32,
+    pub last: u32,
+    pub origin: i64,
+    pub baseline: i64,
+    pub runs: Vec<Run>,
+}
+
+/// `inside outer inner`: `inner` lies within `outer` and is a well-formed box.
+pub fn inside(outer: &Box, inner: &Box) -> bool
+    ensures {
+      result ≡ specs.inside outer.now.left outer.now.top outer.now.right outer.now.bottom
+          inner.now.left inner.now.top inner.now.right inner.now.bottom
+    }
+{
+    outer.left <= inner.left
+        && outer.top <= inner.top
+        && inner.right <= outer.right
+        && inner.bottom <= outer.bottom
+        && inner.left <= inner.right
+        && inner.top <= inner.bottom
+}
+
+/// Division by 1000 that rounds down, as Lean's `Int` division does for a
+/// positive divisor. For a negative dividend, subtracting 999 converts
+/// truncation into floor division; the wide intermediate also covers `i64::MIN`.
+pub fn floor_1000(value: i64) -> i64
+        ensures {
+            (result ≡ specs.floor1000 value)
+          × specs.Within result (pos 0 -ℤ pos 10000000000000000) (pos 10000000000000000)
+        }
+{
+    let value = value as i128;
+    let adjustment: i128 = if value < 0 { 999 } else { 0 };
+    ((value - adjustment) / 1000) as i64
+}
+
+fn glyph_left(r: &Run, g: &Glyph, b: &Box) -> i64
+        requires { specs.RunOk r.now × specs.BoxOk b.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ (specs.glyphBox r.now g.now b.now).left }
+{
+    r.x + g.x + floor_1000(b.left * r.size) - 2
+}
+
+fn glyph_top(r: &Run, g: &Glyph, b: &Box) -> i64
+        requires { specs.RunOk r.now × specs.BoxOk b.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ (specs.glyphBox r.now g.now b.now).top }
+{
+    r.y + g.y + floor_1000(b.top * r.size) - 2
+}
+
+fn glyph_right(r: &Run, g: &Glyph, b: &Box) -> i64
+        requires { specs.RunOk r.now × specs.BoxOk b.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ (specs.glyphBox r.now g.now b.now).right }
+{
+    r.x + g.x - floor_1000(-b.right * r.size) + 2
+}
+
+fn glyph_bottom(r: &Run, g: &Glyph, b: &Box) -> i64
+        requires { specs.RunOk r.now × specs.BoxOk b.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ (specs.glyphBox r.now g.now b.now).bottom }
+{
+    r.y + g.y - floor_1000(-b.bottom * r.size) + 2
+}
+
+/// Conservative ink box of one glyph: the outline bounds scaled from the
+/// 1000-UPEM face to the run's size (rounding down, as in Lean), placed at the
+/// glyph position, with a two-unit envelope on every side. This is the same
+/// arithmetic as `ResumeVerify.glyphBox`. Split per coordinate so each helper's
+/// tactic context carries only one `floor_1000` call.
+pub fn glyph_box(r: &Run, g: &Glyph, b: &Box) -> Box
+        requires { specs.RunOk r.now × specs.BoxOk b.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ specs.glyphBox r.now g.now b.now }
+{
+    Box {
+        left: glyph_left(r, g, b),
+        top: glyph_top(r, g, b),
+        right: glyph_right(r, g, b),
+        bottom: glyph_bottom(r, g, b),
+    }
+}
+
+/// A glyph with no outline bounds (a space) fits anywhere; otherwise its ink
+/// box must lie inside `region`.
+pub fn glyph_fits(region: &Box, r: &Run, g: &Glyph) -> bool
+        requires { specs.RunOk r.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ true → specs.glyphFits region.now r.now g.now }
+{
+    match &g.units {
+        Some(b) => {
+            // The outline bounds of the pinned face satisfy the range the
+            // scaled ink-box arithmetic needs; the `prove` claim below
+            // derives it from the callee's `GlyphOk`.
+            prove! { specs.GlyphUnitsOk r.now b.now };
+            prove! { specs.BoxOk b.now };
+            inside(region, &glyph_box(r, g, b))
+        }
+        None => true,
+    }
+}
+
+/// Consecutive glyphs of a multi-glyph cluster must share byte ranges either
+/// as equals (`a.first = b.first ∧ a.last = b.last`) or as a contiguous chain
+/// (`a.last = b.first`).
+pub fn cluster_chain(gs: &[Glyph]) -> bool
+        ensures { result ≡ true → specs.clusterChain gs.now }
+{
+    let mut i = 0;
+    while i < gs.len() {
+        if i + 1 < gs.len() {
+            let a = &gs[i];
+            let b = &gs[i + 1];
+            let same = a.first == b.first && a.last == b.last;
+            if !(same || a.last == b.first) {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Every byte of the slice is below 256 (a `u8` for every byte is kept so
+/// the contract can state the range the Lean `runValid` checks).
+pub fn all_bytes_lt_256(bs: &[u8]) -> bool
+        ensures { result ≡ true → specs.allBytesLt256 bs.now }
+{
+    let mut k = 0;
+    while k < bs.len() {
+        let x: u32 = bs[k] as u32;
+        if x >= 256 {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+
+/// Every glyph of `r` has positive id, valid byte range and fits in `region`.
+pub fn run_glyphs_valid(region: &Box, r: &Run) -> bool
+        requires { specs.RunOk r.now }
+        ensures { result ≡ true → specs.runGlyphsValid region.now r.now }
+{
+    let n = r.glyphs.len();
+    let mut j = 0;
+    while j < n {
+        let g = &r.glyphs[j];
+        if !(g.id > 0
+            && g.first < g.last
+            && g.last <= r.bytes.len() as u32
+            && glyph_fits(region, r, g))
+        {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+/// One run against its region: face range, size range, non-negative advance,
+/// advance inside the region, non-empty bytes and glyphs, glyph byte ranges
+/// ending at the bytes' end, a valid cluster chain, bytes below 256 and every
+/// glyph fitting.
+pub fn run_valid(region: &Box, r: &Run) -> bool
+        requires { specs.RunOk r.now }
+        ensures { result ≡ true → specs.runValid region.now r.now }
+{
+    let n = r.glyphs.len();
+    r.face < 3
+        && r.size >= 32768
+        && r.size <= 147456
+        && r.advance >= 0
+        && region.left <= r.x
+        && (r.x as i128) + (r.advance as i128) <= (region.right as i128)
+        && !r.bytes.is_empty()
+        && n > 0
+        && r.glyphs[0].first == 0
+        && r.glyphs[n - 1].last == r.bytes.len() as u32
+        && cluster_chain(&r.glyphs)
+        && all_bytes_lt_256(&r.bytes)
+        && run_glyphs_valid(region, r)
+}
+
+/// Every run of the slice is valid.
+pub fn runs_valid(region: &Box, rs: &[Run]) -> bool
+        requires { specs.RunsOk rs.now }
+        ensures { result ≡ true → specs.runsValid region.now rs.now }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        let x = &rs[i];
+        prove! { specs.RunOk x.now };
+        if !run_valid(region, x) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Append the source bytes of one run onto `out`.
+pub fn push_run_sources(out: &mut Vec<SourceByte>, r: &Run)
+    ensures { out.new ≡ out.old ++ specs.source r.now }
+{
+    let mut j = 0;
+    while j < r.bytes.len() {
+        let b = r.bytes[j];
+        out.push(SourceByte {
+            byte: b,
+            face: r.face,
+            small: r.small,
+            small_caps: r.small_caps,
+        });
+        j += 1;
+    }
+}
+
+/// The source bytes of these runs, in order: each byte with its face and the
+/// small-annotation / small-caps flags.
+pub fn sources(rs: &[Run]) -> Vec<SourceByte>
+    ensures { result ≡ specs.sources rs.now }
+{
+    let mut out: Vec<SourceByte> = Vec::new();
+    let mut i = 0;
+    while i < rs.len() {
+        push_run_sources(&mut out, &rs[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Equality of two `SourceByte` records.
+pub fn source_byte_eq(a: &SourceByte, b: &SourceByte) -> bool
+    ensures { result ≡ true → a.now ≡ b.now }
+{
+    a.byte == b.byte && a.face == b.face && a.small == b.small && a.small_caps == b.small_caps
+}
+
+/// Equality of two slices of `SourceByte`.
+pub fn sources_eq(a: &[SourceByte], b: &[SourceByte]) -> bool
+    ensures { result ≡ true → a.now ≡ b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if !source_byte_eq(&a[i], &b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether `a` equals `(body.drop first).take (last - first)`.
+pub fn slice_sources_eq(a: &[SourceByte], body: &[SourceByte], first: usize, last: usize) -> bool
+    requires { first ≤ last × last ≤ length body.now }
+    ensures { result ≡ true → a.now ≡ take (last - first) (drop first body.now) }
+{
+    if a.len() != last - first {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if !source_byte_eq(&a[i], &body[first + i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// `ResumeVerify.lineSourceValid`: the line spans a non-empty valid range of
+/// `body`, and its runs' source bytes equal that slice.
+pub fn line_source_valid(body: &[SourceByte], l: &Line) -> bool
+    ensures { result ≡ true → specs.lineSourceValid body.now l.now }
+{
+    let first = l.first as usize;
+    let last = l.last as usize;
+    if !(first < last && last <= body.len()) {
+        return false;
+    }
+    let s = sources(&l.runs);
+    slice_sources_eq(&s, body, first, last)
+}
+
+/// Every line in `ls` satisfies `line_source_valid body`.
+pub fn all_lines_source_valid(body: &[SourceByte], ls: &[Line]) -> bool
+    ensures { result ≡ true → specs.AllLinesSource body.now ls.now }
+{
+    let mut i = 0;
+    while i < ls.len() {
+        if !line_source_valid(body, &ls[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Adjacent lines are separated by a single ASCII space byte (32) in `body`.
+pub fn lines_space_breaks(body: &[SourceByte], ls: &[Line]) -> bool
+    ensures { result ≡ true → specs.AllLineBreaks body.now ls.now }
+{
+    let mut i = 0;
+    while i < ls.len() {
+        if i + 1 < ls.len() {
+            let a = &ls[i];
+            let b = &ls[i + 1];
+            let a_last = a.last as usize;
+            if a_last >= body.len()
+                || (b.first as u64) != (a.last as u64) + 1
+                || body[a_last].byte != 32
+            {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether some line in `ls` ends at byte position `pos`.
+pub fn has_line_ending_at(ls: &[Line], pos: u32) -> bool
+    ensures { result ≡ true → specs.HasLineEnd ls.now pos }
+{
+    let mut i = 0;
+    while i < ls.len() {
+        if ls[i].last == pos {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Every required break position is strictly inside `body` and matches some
+/// line's `last`.
+pub fn required_breaks_ok(body_len: usize, ls: &[Line], req: &[u32]) -> bool
+    ensures { result ≡ true → specs.RequiredBreaksOk body_len ls.now req.now }
+{
+    let mut i = 0;
+    while i < req.len() {
+        let pos = req[i];
+        if (pos as usize) >= body_len || !has_line_ending_at(ls, pos) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// First/last/non-emptiness bounds of `ResumeVerify.coverage`.
+pub fn coverage_bounds(b: &Block) -> bool
+    ensures { result ≡ true → specs.coverageBounds b.now }
+{
+    !b.spec.body.is_empty()
+        && !b.lines.is_empty()
+        && b.lines[0].first == 0
+        && b.lines[b.lines.len() - 1].last as usize == b.spec.body.len()
+}
+
+/// `ResumeVerify.coverage`.
+pub fn coverage(b: &Block) -> bool
+    ensures { result ≡ true → specs.coverage b.now }
+{
+    coverage_bounds(b)
+        && all_lines_source_valid(&b.spec.body, &b.lines)
+        && lines_space_breaks(&b.spec.body, &b.lines)
+        && required_breaks_ok(b.spec.body.len(), &b.lines, &b.spec.required_breaks)
+        && sources_eq(&sources(&b.label_runs), &b.spec.label)
+        && sources_eq(&sources(&b.right), &b.spec.right)
+}
+
+/// Consecutive runs are linked: the next starts exactly where the previous
+/// one's advance ends, on the same baseline.
+pub fn linked_runs(rs: &[Run]) -> bool
+        ensures { result ≡ true → specs.linkedRuns rs.now }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        if i + 1 < rs.len() {
+            let a = &rs[i];
+            let b = &rs[i + 1];
+            if (b.x as i128) != (a.x as i128) + (a.advance as i128) || b.y != a.y {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Every run of `rs` sits on `baseline`.
+pub fn all_runs_on_baseline(rs: &[Run], baseline: i64) -> bool
+        ensures { result ≡ true → specs.AllRunsY rs.now baseline }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        if rs[i].y != baseline {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// A line is valid when its runs are non-empty, the first run starts at the
+/// line origin, every run sits on the baseline, runs are linked and valid.
+pub fn line_valid(region: &Box, l: &Line) -> bool
+        requires { specs.LineOk l.now }
+        ensures { result ≡ true → specs.lineValid region.now l.now }
+{
+    !l.runs.is_empty()
+        && l.runs[0].x == l.origin
+        && all_runs_on_baseline(&l.runs, l.baseline)
+        && linked_runs(&l.runs)
+        && runs_valid(region, &l.runs)
+}
+
+/// Topmost ink among the glyphs of `r`, starting from `acc`.
+pub fn run_top(r: &Run, fallback: i64) -> i64
+        requires { specs.RunOk r.now }
+        ensures { result ≡ specs.foldGlyphTop r.now fallback r.now.glyphs }
+{
+    let mut acc = fallback;
+    let mut j = 0;
+    while j < r.glyphs.len() {
+        let g = &r.glyphs[j];
+        match g.units {
+            None => {}
+            Some(b) => {
+                prove! { specs.GlyphOk r.now g.now };
+                prove! { specs.RunOk r.now };
+                prove! { specs.BoxOk b };
+                let top = glyph_box(r, g, &b).top;
+                if top < acc {
+                    acc = top;
+                }
+            }
+        }
+        j += 1;
+    }
+    acc
+}
+
+/// Topmost ink (smallest `top`) among the glyphs of these runs, or `fallback`.
+pub fn runs_top(rs: &[Run], fallback: i64) -> i64
+        requires { specs.RunsOk rs.now }
+        ensures { result ≡ specs.runsTop rs.now fallback }
+{
+    let mut acc = fallback;
+    let mut i = 0;
+    while i < rs.len() {
+        let r = &rs[i];
+        prove! { specs.RunOk r.now };
+        acc = run_top(r, acc);
+        i += 1;
+    }
+    acc
+}
+
+/// Bottommost ink among the glyphs of `r`, starting from `acc`.
+pub fn run_bottom(r: &Run, fallback: i64) -> i64
+        requires { specs.RunOk r.now }
+        ensures { result ≡ specs.foldGlyphBottom r.now fallback r.now.glyphs }
+{
+    let mut acc = fallback;
+    let mut j = 0;
+    while j < r.glyphs.len() {
+        let g = &r.glyphs[j];
+        match g.units {
+            None => {}
+            Some(b) => {
+                prove! { specs.GlyphOk r.now g.now };
+                prove! { specs.RunOk r.now };
+                prove! { specs.BoxOk b };
+                let bottom = glyph_box(r, g, &b).bottom;
+                if bottom > acc {
+                    acc = bottom;
+                }
+            }
+        }
+        j += 1;
+    }
+    acc
+}
+
+/// Bottommost ink (largest `bottom`) among the glyphs of these runs, or
+/// `fallback`.
+pub fn runs_bottom(rs: &[Run], fallback: i64) -> i64
+        requires { specs.RunsOk rs.now }
+        ensures { result ≡ specs.runsBottom rs.now fallback }
+{
+    let mut acc = fallback;
+    let mut i = 0;
+    while i < rs.len() {
+        let r = &rs[i];
+        prove! { specs.RunOk r.now };
+        acc = run_bottom(r, acc);
+        i += 1;
+    }
+    acc
+}
+
+/// Consecutive lines keep their ink bands apart: the bottom ink of a line is
+/// at or above the top ink of the next one.
+pub fn lines_separated(ls: &[Line]) -> bool
+        requires { specs.LinesOk ls.now }
+        ensures { result ≡ true → specs.linesSeparated ls.now }
+{
+    let mut i = 0;
+    while i < ls.len() {
+        if i + 1 < ls.len() {
+            let a = &ls[i];
+            let b = &ls[i + 1];
+            if runs_bottom(&a.runs, a.baseline) > runs_top(&b.runs, b.baseline) {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+// ---- Policy helpers, blockValid, headerValid, pageGroupsValid, sequenceValid, check.
+
+/// Equality of two byte slices.
+pub fn bytes_eq(a: &[u8], b: &[u8]) -> bool
+        ensures {
+            (result ≡ true → a.now ≡ b.now)
+          × (result ≡ false → a.now ≡ b.now → ⊥)
+        }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Equality of two `u32` slices.
+pub fn u32s_eq(a: &[u32], b: &[u32]) -> bool
+        ensures { result ≡ true → a.now ≡ b.now }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Equality of two `String` values.
+pub fn string_eq(a: &String, b: &String) -> bool
+        ensures {
+            (result ≡ true → a.now ≡ b.now)
+          × (result ≡ false → a.now ≡ b.now → ⊥)
+        }
+{
+    bytes_eq(a.as_bytes(), b.as_bytes())
+}
+
+/// Equality of two `Spec` values.
+pub fn spec_eq(a: &Spec, b: &Spec) -> bool
+        ensures { result ≡ true → a.now ≡ b.now }
+{
+    string_eq(&a.id, &b.id)
+        && a.kind == b.kind
+        && sources_eq(&a.body, &b.body)
+        && sources_eq(&a.label, &b.label)
+        && sources_eq(&a.right, &b.right)
+        && u32s_eq(&a.required_breaks, &b.required_breaks)
+        && a.min_lines == b.min_lines
+        && a.max_lines == b.max_lines
+        && a.keep_next == b.keep_next
+        && a.paragraph_before == b.paragraph_before
+        && a.space_after == b.space_after
+        && string_eq(&a.page_group, &b.page_group)
+}
+
+/// Equality of two `Box` values.
+pub fn box_eq(a: &Box, b: &Box) -> bool
+        ensures { result ≡ true → a.now ≡ b.now }
+{
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom
+}
+
+/// Check that a `Box` has the exact four `i128` coordinates.
+pub fn box_eq_i128(a: &Box, l: i128, t: i128, r: i128, b: i128) -> bool
+        ensures { result ≡ true → a.now ≡ specs.mkBox l t r b }
+{
+    (a.left as i128) == l
+        && (a.top as i128) == t
+        && (a.right as i128) == r
+        && (a.bottom as i128) == b
+}
+
+/// Check that a `Box` slice contains exactly one box with coordinates `(l, t, r, b)`.
+pub fn singleton_box_eq(bs: &[Box], l: i128, t: i128, r: i128, b: i128) -> bool
+        ensures { result ≡ true → bs.now ≡ [ specs.mkBox l t r b ] }
+{
+    bs.len() == 1 && box_eq_i128(&bs[0], l, t, r, b)
+}
+
+/// Optional `i64` with fallback.
+pub fn opt_or(o: Option<i64>, d: i64) -> i64
+        ensures { result ≡ specs.optOr o d }
+{
+    match o {
+        None => d,
+        Some(x) => x,
+    }
+}
+
+/// Sum of advances of a slice of runs (computed in `i128` to avoid overflow).
+pub fn advance(rs: &[Run]) -> i128
+        requires { specs.RunsOk rs.now }
+        ensures {
+              (result ≡ specs.advance rs.now)
+            × (pos 0 ≤ℤ result)
+            × (result ≤ℤ pos (length rs.now) *ℤ pos 1000000000)
+        }
+{
+    let mut acc: i128 = 0;
+    let mut i = 0;
+    while i < rs.len() {
+        let r = &rs[i];
+        prove! { specs.RunOk r.now };
+        acc += r.advance as i128;
+        i += 1;
+    }
+    acc
+}
+
+pub fn body_top(p: &Profile, has_header: bool, page: u32) -> i128
+        ensures { result ≡ specs.bodyTop p.now has_header page }
+{
+    (p.vertical_margin as i128)
+        + if has_header && (page == 0 || p.repeat_header) {
+            p.header_height as i128
+        } else {
+            0
+        }
+}
+
+pub fn block_size(p: &Profile, b: &Block) -> i64
+        ensures { result ≡ specs.blockSize p.now b.now }
+{
+    if b.spec.kind == 0 {
+        p.heading_size
+    } else {
+        p.body_size
+    }
+}
+
+pub fn text_origin(p: &Profile, b: &Block) -> i128
+        ensures { result ≡ specs.textOrigin p.now b.now }
+{
+    (p.margin as i128)
+        + if b.spec.kind == 0 {
+            (p.left_inset as i128) + 2
+        } else {
+            p.indent as i128
+        }
+        + if b.spec.kind == 4 {
+            (p.marker_width as i128) + (p.marker_gap as i128)
+        } else {
+            0
+        }
+}
+
+pub fn body_origin(p: &Profile, b: &Block) -> i128
+        requires { specs.RunsOk b.now.label_runs }
+        ensures { result ≡ specs.bodyOrigin p.now b.now }
+{
+    text_origin(p, b)
+        + advance(&b.label_runs)
+        + if b.label_runs.is_empty() {
+            0
+        } else {
+            p.label_gap as i128
+        }
+}
+
+pub fn first_baseline(p: &Profile, b: &Block) -> i128
+        ensures {
+            (result ≡ specs.firstBaseline p.now b.now)
+          × ((pos 0 -ℤ pos 36893488147419103232) ≤ℤ result)
+          × (result ≤ℤ pos 36893488147419103232)
+        }
+{
+    (b.region.top as i128)
+        + (opt_or(p.line_ascent, block_size(p, b)) as i128)
+        + if b.spec.kind == 0 {
+            p.section_gap as i128
+        } else {
+            0
+        }
+        + if b.spec.paragraph_before {
+            p.paragraph_gap as i128
+        } else {
+            0
+        }
+}
+
+/// The profile bounds keep leading in `i32`, so even 255 lines fit in `i64`.
+fn line_offset(p: &Profile, index: u8) -> i64
+        requires { specs.profileValid p.now ≡ true }
+        ensures { result ≡ pos index *ℤ p.now.leading }
+{
+    (index as i64) * ((p.leading as i32) as i64)
+}
+
+pub fn expected_bottom(p: &Profile, b: &Block) -> i128
+        requires { (specs.profileValid p.now ≡ true) × (length b.now.lines ≤ 8) }
+        ensures { result ≡ specs.expectedBottom p.now b.now }
+{
+    let n: u8 = if b.lines.is_empty() {
+        0
+    } else {
+        (b.lines.len() - 1) as u8
+    };
+    let diff = (p.leading as i128) - (block_size(p, b) as i128);
+    let fallback_descent = if diff > 12288 { diff } else { 12288 };
+    let descent = match p.line_descent {
+        None => fallback_descent,
+        Some(x) => x as i128,
+    };
+    first_baseline(p, b)
+        + (line_offset(p, n) as i128)
+        + descent
+        + (p.block_gap as i128)
+        + if b.spec.kind == 0 {
+            p.section_tail as i128
+        } else {
+            0
+        }
+        + (b.spec.space_after as i128)
+}
+
+pub fn run_left(r: &Run) -> i64
+        requires { specs.RunOk r.now }
+        ensures { result ≡ specs.runLeft r.now }
+{
+    let mut acc = r.x;
+    let mut j = 0;
+    while j < r.glyphs.len() {
+        let g = &r.glyphs[j];
+        match g.units {
+            None => {}
+            Some(b) => {
+                prove! { specs.GlyphOk r.now g.now };
+                prove! { specs.RunOk r.now };
+                prove! { specs.BoxOk b };
+                let left = glyph_box(r, g, &b).left;
+                if left < acc {
+                    acc = left;
+                }
+            }
+        }
+        j += 1;
+    }
+    acc
+}
+
+pub fn run_right(r: &Run) -> i64
+        requires { specs.RunOk r.now }
+        ensures { result ≡ specs.runRight r.now }
+{
+    let mut acc = r.x + r.advance;
+    let mut j = 0;
+    while j < r.glyphs.len() {
+        let g = &r.glyphs[j];
+        match g.units {
+            None => {}
+            Some(b) => {
+                prove! { specs.GlyphOk r.now g.now };
+                prove! { specs.RunOk r.now };
+                prove! { specs.BoxOk b };
+                let right = glyph_box(r, g, &b).right;
+                if right > acc {
+                    acc = right;
+                }
+            }
+        }
+        j += 1;
+    }
+    acc
+}
+
+pub fn marker_clear_glyph(marker_right: i128, r: &Run, g: &Glyph) -> bool
+        requires { specs.RunOk r.now × specs.GlyphOk r.now g.now }
+        ensures { result ≡ true → specs.markerClearAt marker_right r.now g.now }
+{
+    match &g.units {
+        None => true,
+        Some(box_u) => {
+            prove! { specs.GlyphUnitsOk r.now box_u.now };
+            prove! { specs.BoxOk box_u.now };
+            marker_right <= (glyph_box(r, g, box_u).left as i128)
+        }
+    }
+}
+
+pub fn runs_marker_clear(marker_right: i128, rs: &[Run]) -> bool
+        requires { specs.RunsOk rs.now }
+        ensures { result ≡ true → specs.runsMarkerClearAt marker_right rs.now }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        let r = &rs[i];
+        prove! { specs.RunOk r.now };
+        let mut j = 0;
+        while j < r.glyphs.len() {
+            let g = &r.glyphs[j];
+            prove! { specs.GlyphOk r.now g.now };
+            if !marker_clear_glyph(marker_right, r, g) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn block_markers_clear(p: &Profile, b: &Block) -> bool
+        requires { specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockMarkersClear p.now b.now }
+{
+    if b.spec.kind != 4 {
+        return true;
+    }
+    let mr = (p.margin as i128) + (p.indent as i128) + (p.marker_width as i128);
+    if !runs_marker_clear(mr, &b.label_runs) {
+        return false;
+    }
+    let mut i = 0;
+    while i < b.lines.len() {
+        let l = &b.lines[i];
+        prove! { specs.RunsOk l.now.runs };
+        if !runs_marker_clear(mr, &l.runs) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn boxes_inside(region: &Box, bs: &[Box]) -> bool
+        ensures { result ≡ true → specs.boxesInside region.now bs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        if !inside(region, &bs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn all_runs_size_and_y(rs: &[Run], y: i128, size: i64) -> bool
+        ensures { result ≡ true → specs.runsSizeAndY rs.now y size }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        let r = &rs[i];
+        let want: i64 = if r.small { 32768 } else { size };
+        if (r.y as i128) != y || r.size != want {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn block_header_valid(p: &Profile, has_header: bool, pages: u32, b: &Block) -> bool
+        requires { specs.LinesOk b.now.lines }
+        ensures { result ≡ true → specs.blockHeaderValid p.now has_header pages b.now }
+{
+    let keep_ok = b.spec.kind != 0 || b.spec.keep_next;
+    let max_ok = b.spec.kind != 4 || b.spec.max_lines <= 2;
+    keep_ok
+        && max_ok
+        && b.spec.space_after >= 0
+        && b.spec.space_after <= 589824
+        && lines_separated(&b.lines)
+        && b.spec.kind < 5
+        && string_eq(&b.id, &b.spec.id)
+        && b.page < pages
+}
+
+pub fn block_geometry_valid(p: &Profile, has_header: bool, b: &Block) -> bool
+        ensures { result ≡ true → specs.blockGeometryValid p.now has_header b.now }
+{
+    (b.region.left as i128) == (p.margin as i128)
+        && (b.region.right as i128) == (p.width as i128) - (p.margin as i128)
+        && body_top(p, has_header, b.page) <= (b.region.top as i128)
+        && (b.region.bottom as i128) <= (p.height as i128) - (p.vertical_margin as i128)
+        && coverage(b)
+        && (b.spec.min_lines as usize) <= b.lines.len()
+        && b.lines.len() <= (b.spec.max_lines as usize)
+        && !b.lines.is_empty()
+        && b.spec.max_lines <= 8
+}
+
+pub fn block_lines_policy(p: &Profile, b: &Block) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.BlockOk b.now × (length b.now.lines ≤ 8) }
+        ensures { result ≡ true → specs.blockLinesPolicy p.now b.now }
+{
+    let origin = body_origin(p, b);
+    let base0 = first_baseline(p, b);
+    let bsize = block_size(p, b);
+    let mut i = 0;
+    while i < b.lines.len() {
+        let l = &b.lines[i];
+        prove! { specs.LineOk l.now };
+        let base_i = base0 + (line_offset(p, i as u8) as i128);
+        if !line_valid(&b.region, l)
+            || (l.origin as i128) != origin
+            || (l.baseline as i128) != base_i
+            || !all_runs_size_and_y(&l.runs, l.baseline as i128, bsize)
+        {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn block_label_right_valid(p: &Profile, b: &Block) -> bool
+        requires { specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockLabelRightValid p.now b.now }
+{
+    let base0 = first_baseline(p, b);
+    let bsize = block_size(p, b);
+    let head_ok = b.label_runs.is_empty() || (b.label_runs[0].x as i128) == text_origin(p, b);
+    runs_valid(&b.region, &b.label_runs)
+        && linked_runs(&b.label_runs)
+        && all_runs_size_and_y(&b.label_runs, base0, bsize)
+        && head_ok
+        && runs_valid(&b.region, &b.right)
+        && linked_runs(&b.right)
+        && all_runs_size_and_y(&b.right, base0, bsize)
+}
+
+pub fn block_kind_rules(b: &Block) -> bool
+        ensures { result ≡ true → specs.blockKindRules b.now }
+{
+    let right_ok = b.spec.kind == 1 || b.right.is_empty();
+    let label_ok = b.spec.kind == 4 || b.label_runs.is_empty();
+    let one_line = !(b.spec.kind == 0 || b.spec.kind == 1 || b.spec.kind == 2) || b.lines.len() == 1;
+    right_ok && label_ok && one_line
+}
+
+pub fn block_row_gap_valid(p: &Profile, b: &Block) -> bool
+        requires { specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockRowGapValid p.now b.now }
+{
+    let mut i = 0;
+    while i < b.lines.len() {
+        let l = &b.lines[i];
+        let mut j = 0;
+        while j < l.runs.len() {
+            let a = &l.runs[j];
+            prove! { specs.RunOk a.now };
+            let ar = run_right(a) as i128;
+            let mut k = 0;
+            while k < b.right.len() {
+                let r = &b.right[k];
+                prove! { specs.RunOk r.now };
+                let rl = run_left(r) as i128;
+                if ar + (p.row_gap as i128) > rl {
+                    return false;
+                }
+                k += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn block_boxes_valid(p: &Profile, b: &Block) -> bool
+        requires { (specs.profileValid p.now ≡ true) × (length b.now.lines ≤ 8) }
+        ensures { result ≡ true → specs.blockBoxesValid p.now b.now }
+{
+    let base0 = first_baseline(p, b);
+    let bsize = block_size(p, b);
+    let mx = (p.margin as i128) + (p.indent as i128);
+    let mid = base0 - (bsize as i128) / 3;
+    let mhalf = (p.marker_width as i128) / 2;
+    let markers_ok = if b.spec.kind == 4 {
+        singleton_box_eq(&b.markers, mx, mid - mhalf, mx + (p.marker_width as i128), mid + mhalf)
+    } else {
+        b.markers.is_empty()
+    };
+    let ry = base0 + (p.rule_offset as i128);
+    let rules_ok = if b.spec.kind == 0 {
+        singleton_box_eq(
+            &b.rules,
+            (p.margin as i128) + (p.left_inset as i128),
+            ry,
+            (p.width as i128) - (p.margin as i128) - (p.right_inset as i128),
+            ry + (p.rule_thickness as i128),
+        )
+    } else {
+        b.rules.is_empty()
+    };
+    markers_ok
+        && rules_ok
+        && boxes_inside(&b.region, &b.markers)
+        && boxes_inside(&b.region, &b.rules)
+        && (b.region.bottom as i128) == expected_bottom(p, b)
+}
+
+pub fn block_valid(p: &Profile, has_header: bool, pages: u32, b: &Block) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockValid p.now has_header pages b.now }
+{
+    block_header_valid(p, has_header, pages, b)
+        && block_geometry_valid(p, has_header, b)
+        && block_lines_policy(p, b)
+        && block_label_right_valid(p, b)
+        && block_kind_rules(b)
+        && block_row_gap_valid(p, b)
+        && block_markers_clear(p, b)
+        && block_boxes_valid(p, b)
+}
+
+pub fn header_valid_part1(p: &Profile, pages: u32, hspecs: &[HeaderSpec], h: &HeaderLine) -> bool
+        requires { specs.HeaderLineOk h.now }
+        ensures { result ≡ true → specs.headerValidPart1 p.now pages hspecs.now h.now }
+{
+    let idx = h.spec_index as usize;
+    if !(h.page < pages
+        && (h.page == 0 || p.repeat_header)
+        && h.cell < 3
+        && h.line < 3
+        && idx < hspecs.len()
+        && !h.runs.is_empty())
+    {
+        return false;
+    }
+    let s = &hspecs[idx];
+    s.cell == h.cell && s.line == h.line && sources_eq(&s.source, &sources(&h.runs))
+}
+
+pub fn header_valid(p: &Profile, pages: u32, hspecs: &[HeaderSpec], h: &HeaderLine) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.HeaderLineOk h.now }
+        ensures { result ≡ true → specs.headerValid p.now pages hspecs.now h.now }
+{
+    if !header_valid_part1(p, pages, hspecs, h) {
+        return false;
+    }
+    let left = (p.margin as i128) + (p.left_inset as i128);
+    let right = (p.width as i128) - (p.margin as i128) - (p.right_inset as i128);
+    let w = right - left;
+    let lo = if h.cell == 0 {
+        left
+    } else if h.cell == 1 {
+        left + (w * 23) / 100
+    } else {
+        left + (w * 77) / 100
+    };
+    let hi = if h.cell == 0 {
+        left + (w * 23) / 100
+    } else if h.cell == 1 {
+        left + (w * 77) / 100
+    } else {
+        right
+    };
+    let region_ok = box_eq_i128(
+        &h.region,
+        lo,
+        p.vertical_margin as i128,
+        hi,
+        (p.vertical_margin as i128) + (p.header_height as i128),
+    );
+    let rules_ok = if h.cell == 0 && h.line == 0 {
+        match p.header_rule {
+            None => h.rules.is_empty(),
+            Some(y) => {
+                let half = (p.header_rule_thickness as i128) / 2;
+                let y0 = (y as i128) - half;
+                singleton_box_eq(&h.rules, left, y0, right, y0 + (p.header_rule_thickness as i128))
+            }
+        }
+    } else {
+        h.rules.is_empty()
+    };
+    let hbox = Box {
+        left: p.margin,
+        top: p.vertical_margin,
+        right: p.width - p.margin,
+        bottom: p.vertical_margin + p.header_height,
+    };
+    let size = if h.cell == 1 && h.line == 0 {
+        p.heading_size + 16384
+    } else {
+        p.body_size
+    };
+    let y = (p.header_baseline as i128) + (h.line as i128) * (p.header_leading as i128);
+    let adv = advance(&h.runs);
+    let want_x = if h.cell == 0 {
+        (h.region.left as i128) + 2
+    } else if h.cell == 1 {
+        ((h.region.left as i128) + (h.region.right as i128) - adv) / 2
+    } else {
+        (h.region.right as i128) - adv - 2
+    };
+    runs_valid(&h.region, &h.runs)
+        && linked_runs(&h.runs)
+        && region_ok
+        && rules_ok
+        && boxes_inside(&hbox, &h.rules)
+        && all_runs_size_and_y(&h.runs, y, size)
+        && (h.runs[0].x as i128) == want_x
+}
+
+pub fn page_groups_contiguous(bs: &[Block]) -> bool
+        ensures { result ≡ true → specs.pageGroupsContiguous bs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        let a = &bs[i];
+        if a.spec.page_group.len() != 0 {
+            let mut j = i + 1;
+            while j < bs.len() {
+                let mid = &bs[j];
+                let mut k = j + 1;
+                while k < bs.len() {
+                    let b = &bs[k];
+                    if string_eq(&a.spec.page_group, &b.spec.page_group)
+                        && !string_eq(&mid.spec.page_group, &a.spec.page_group)
+                    {
+                        return false;
+                    }
+                    k += 1;
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn page_groups_same_page(bs: &[Block]) -> bool
+        ensures { result ≡ true → specs.pageGroupsSamePage bs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        let a = &bs[i];
+        if a.spec.page_group.len() != 0 {
+            let mut j = 0;
+            while j < bs.len() {
+                let b = &bs[j];
+                if string_eq(&a.spec.page_group, &b.spec.page_group) && a.page != b.page {
+                    return false;
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn page_groups_valid(bs: &[Block]) -> bool
+        ensures { result ≡ true → specs.pageGroupsValid bs.now }
+{
+    page_groups_contiguous(bs) && page_groups_same_page(bs)
+}
+
+pub fn blocks_match_expected(bs: &[Block], es: &[Spec]) -> bool
+        ensures { result ≡ true → specs.blocksMatchExpected bs.now es.now }
+{
+    if bs.len() != es.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < bs.len() {
+        if !spec_eq(&bs[i].spec, &es[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn expected_ids_distinct(es: &[Spec]) -> bool
+        ensures { result ≡ true → specs.expectedIdsDistinct es.now }
+{
+    let mut i = 0;
+    while i < es.len() {
+        let mut j = i + 1;
+        while j < es.len() {
+            if string_eq(&es[i].id, &es[j].id) {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn block_pairs_valid(bs: &[Block]) -> bool
+        ensures { result ≡ true → specs.blockPairsValid bs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        if i + 1 < bs.len() {
+            let a = &bs[i];
+            let b = &bs[i + 1];
+            if !(a.page <= b.page
+                && (b.page as u64) <= (a.page as u64) + 1
+                && (a.page != b.page || a.region.bottom <= b.region.top)
+                && (!a.spec.keep_next || a.page == b.page))
+            {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn header_pairs_valid(p: &Profile, hs: &[HeaderLine]) -> bool
+        requires { specs.HeaderLinesOk hs.now }
+        ensures { result ≡ true → specs.headerPairsValid p.now hs.now }
+{
+    let mut i = 0;
+    while i < hs.len() {
+        if i + 1 < hs.len() {
+            let a = &hs[i];
+            let b = &hs[i + 1];
+            prove! { specs.RunsOk a.now.runs };
+            prove! { specs.RunsOk b.now.runs };
+            if a.page == b.page && a.cell == b.cell {
+                if runs_bottom(&a.runs, p.vertical_margin) > runs_top(&b.runs, p.height) {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn header_keys_distinct(hs: &[HeaderLine]) -> bool
+        ensures { result ≡ true → specs.headerKeysDistinct hs.now }
+{
+    let mut i = 0;
+    while i < hs.len() {
+        let mut j = i + 1;
+        while j < hs.len() {
+            if hs[i].page == hs[j].page && hs[i].spec_index == hs[j].spec_index {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn header_specs_distinct(hs: &[HeaderSpec]) -> bool
+        ensures { result ≡ true → specs.headerSpecsDistinct hs.now }
+{
+    let mut i = 0;
+    while i < hs.len() {
+        let mut j = i + 1;
+        while j < hs.len() {
+            if hs[i].cell == hs[j].cell && hs[i].line == hs[j].line {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn header_specs_valid(hs: &[HeaderSpec]) -> bool
+        ensures { result ≡ true → specs.headerSpecsValid hs.now }
+{
+    let mut i = 0;
+    while i < hs.len() {
+        let s = &hs[i];
+        if !(s.cell < 3 && s.line < 3 && !s.source.is_empty()) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn sequence_valid_part1(d: &Input) -> bool
+        ensures { result ≡ true → specs.sequenceValidPart1 d.now }
+{
+    d.pages > 0
+        && !d.expected.is_empty()
+        && !d.blocks.is_empty()
+        && page_groups_valid(&d.blocks)
+        && blocks_match_expected(&d.blocks, &d.expected)
+        && expected_ids_distinct(&d.expected)
+        && d.blocks[d.blocks.len() - 1].page == d.pages - 1
+        && d.blocks[0].page == 0
+}
+
+pub fn sequence_valid_part2(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+        ensures { result ≡ true → specs.sequenceValidPart2 d.now }
+{
+    let mult: u64 = if d.profile.repeat_header { d.pages as u64 } else { 1 };
+    !d.expected.is_empty()
+        && block_pairs_valid(&d.blocks)
+        && header_pairs_valid(&d.profile, &d.header)
+        && !d.expected[d.expected.len() - 1].keep_next
+        && header_keys_distinct(&d.header)
+        && (d.header.len() as u128) == (d.header_specs.len() as u128) * (mult as u128)
+        && header_specs_distinct(&d.header_specs)
+        && header_specs_valid(&d.header_specs)
+}
+
+pub fn sequence_valid(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+        ensures { result ≡ true → specs.sequenceValid d.now }
+{
+    sequence_valid_part1(d) && sequence_valid_part2(d)
+}
+
+pub fn check_outer(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+        ensures {
+            result ≡ true →
+              (specs.profileValid d.now.profile ≡ true)
+            × (0 < d.now.pages)
+            × (d.now.pages ≤ d.now.profile.max_pages)
+            × specs.sequenceValid d.now
+        }
+{
+    profile_valid(&d.profile)
+        && d.pages > 0
+        && d.pages <= d.profile.max_pages
+        && sequence_valid(d)
+}
+
+pub fn check_all_blocks(d: &Input) -> bool
+        requires { (specs.profileValid d.now.profile ≡ true) × specs.InputOk d.now }
+        ensures { result ≡ true → specs.allBlocksValid d.now }
+{
+    let has_header = !d.header_specs.is_empty();
+    let mut i = 0;
+    while i < d.blocks.len() {
+        let b = &d.blocks[i];
+        prove! { specs.BlockOk b.now };
+        if !block_valid(&d.profile, has_header, d.pages, b) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn check_all_header(d: &Input) -> bool
+        requires { (specs.profileValid d.now.profile ≡ true) × specs.InputOk d.now }
+        ensures { result ≡ true → specs.allHeaderValid d.now }
+{
+    let mut i = 0;
+    while i < d.header.len() {
+        let h = &d.header[i];
+        prove! { specs.HeaderLineOk h.now };
+        if !header_valid(&d.profile, d.pages, &d.header_specs, h) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Top-level acceptance checker, mirroring `ResumeVerify.check` and
+/// `ResumeVerify.check_sound`.
+pub fn check(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+        ensures { result ≡ true → specs.ValidLayout d.now }
+{
+    check_outer(d) && check_all_blocks(d) && check_all_header(d)
+}
+
+/// `lo <= x <= hi` on wide integers (used for untrusted input products).
+fn within_i128(x: i128, lo: i128, hi: i128) -> bool
+        ensures { result ≡ true → specs.Within x lo hi }
+{
+    lo <= x && x <= hi
+}
+
+/// Runtime check for `specs.BoxOk`.
+pub fn box_ok(b: &Box) -> bool
+        ensures { result ≡ true → specs.BoxOk b.now }
+{
+    in_bounds(b.left, -1000000000, 1000000000)
+        && in_bounds(b.top, -1000000000, 1000000000)
+        && in_bounds(b.right, -1000000000, 1000000000)
+        && in_bounds(b.bottom, -1000000000, 1000000000)
+}
+
+/// Runtime check for `specs.GlyphUnitsOk`. Uses `i128` so untrusted `b` and
+/// `r.size` values cannot overflow during multiplication.
+fn glyph_units_ok(r: &Run, b: &Box) -> bool
+        ensures { result ≡ true → specs.GlyphUnitsOk r.now b.now }
+{
+    within_i128((b.left as i128) * (r.size as i128), -2000000000, 2000000000)
+        && within_i128((b.top as i128) * (r.size as i128), -2000000000, 2000000000)
+        && in_bounds(b.right, -1000000000, 1000000000)
+        && in_bounds(b.bottom, -1000000000, 1000000000)
+}
+
+/// Runtime check for `specs.GlyphOk`.
+pub fn glyph_ok(r: &Run, g: &Glyph) -> bool
+        ensures { result ≡ true → specs.GlyphOk r.now g.now }
+{
+    if !(in_bounds(g.x, -1000000000, 1000000000) && in_bounds(g.y, -1000000000, 1000000000)) {
+        return false;
+    }
+    match &g.units {
+        None => true,
+        Some(b) => box_ok(b) && glyph_units_ok(r, b),
+    }
+}
+
+fn run_glyphs_ok(r: &Run) -> bool
+        ensures { result ≡ true → specs.RunGlyphsOk r.now }
+{
+    let mut j = 0;
+    while j < r.glyphs.len() {
+        let g = &r.glyphs[j];
+        if !glyph_ok(r, g) {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.RunOk`.
+pub fn run_ok(r: &Run) -> bool
+        ensures { result ≡ true → specs.RunOk r.now }
+{
+    in_bounds(r.x, -1000000000, 1000000000)
+        && in_bounds(r.y, -1000000000, 1000000000)
+        && in_bounds(r.advance, 0, 1000000000)
+        && in_bounds(r.size, 0, 147456)
+        && r.bytes.len() < 4294967296
+        && run_glyphs_ok(r)
+}
+
+/// Runtime check for `specs.RunsOk`.
+pub fn runs_ok(rs: &[Run]) -> bool
+        ensures { result ≡ true → specs.RunsOk rs.now }
+{
+    let mut i = 0;
+    while i < rs.len() {
+        if !run_ok(&rs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.LineOk`.
+pub fn line_ok(l: &Line) -> bool
+        ensures { result ≡ true → specs.LineOk l.now }
+{
+    runs_ok(&l.runs)
+}
+
+/// Runtime check for `specs.LinesOk`.
+pub fn lines_ok(ls: &[Line]) -> bool
+        ensures { result ≡ true → specs.LinesOk ls.now }
+{
+    let mut i = 0;
+    while i < ls.len() {
+        if !line_ok(&ls[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.BlockOk`.
+pub fn block_ok(b: &Block) -> bool
+        ensures { result ≡ true → specs.BlockOk b.now }
+{
+    lines_ok(&b.lines) && runs_ok(&b.label_runs) && runs_ok(&b.right)
+}
+
+fn blocks_ok(bs: &[Block]) -> bool
+        ensures { result ≡ true → specs.BlocksOk bs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        if !block_ok(&bs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.HeaderLineOk`.
+pub fn header_line_ok(h: &HeaderLine) -> bool
+        ensures { result ≡ true → specs.HeaderLineOk h.now }
+{
+    runs_ok(&h.runs)
+}
+
+fn header_lines_ok(hs: &[HeaderLine]) -> bool
+        ensures { result ≡ true → specs.HeaderLinesOk hs.now }
+{
+    let mut i = 0;
+    while i < hs.len() {
+        if !header_line_ok(&hs[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.InputOk`.
+pub fn input_ok(d: &Input) -> bool
+        ensures { result ≡ true → specs.InputOk d.now }
+{
+    blocks_ok(&d.blocks) && header_lines_ok(&d.header)
+}
+
+/// Unconditional acceptance checker: validates `InputOk` before running
+/// `check`, matching Lean's unconditional `ResumeVerify.check_sound`.
+pub fn check_input(d: &Input) -> bool
+        ensures { result ≡ true → specs.ValidLayout d.now }
+{
+    input_ok(d) && check(d)
+}
