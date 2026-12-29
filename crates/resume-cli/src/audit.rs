@@ -44,14 +44,8 @@ pub fn expected_text(doc: &Document, p: &Profile, plan: &Plan) -> String {
 /// Audit the PDF bytes in-process: structure/font/geometry checks plus
 /// Poppler-`-raw`-compatible searchable-text extraction and comparison against
 /// the semantic reading order.
-pub fn audit_pdf(
-    bytes: &[u8],
-    doc: &Document,
-    p: &Profile,
-    plan: &Plan,
-) -> Result<String> {
-    let (extracted, cluster_count, links) =
-        resume_pdf::audit_pdf_bytes_with_text(bytes, plan)?;
+pub fn audit_pdf(bytes: &[u8], doc: &Document, p: &Profile, plan: &Plan) -> Result<String> {
+    let (extracted, cluster_count, links) = resume_pdf::audit_pdf_bytes_with_text(bytes, plan)?;
     let mut actual = String::new();
     push_normalized(&mut actual, &extracted);
     let expected = expected_text(doc, p, plan);

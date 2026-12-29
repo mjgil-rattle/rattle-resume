@@ -38,10 +38,7 @@ fn mat_mul(m1: Mat, m2: Mat) -> Mat {
 
 #[inline]
 fn mat_apply(m: Mat, x: f64, y: f64) -> (f64, f64) {
-    (
-        m[0] * x + m[2] * y + m[4],
-        m[1] * x + m[3] * y + m[5],
-    )
+    (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
 }
 
 #[inline]
@@ -63,13 +60,8 @@ fn number(object: &Object) -> Option<f64> {
 fn is_unicode_whitespace(u: u32) -> bool {
     matches!(
         u,
-        0x0009 | 0x000A | 0x000B | 0x000C | 0x000D | 0x0020 | 0x0085 | 0x00A0
-            | 0x2000..=0x200A
-            | 0x2028
-            | 0x2029
-            | 0x202F
-            | 0x205F
-            | 0x3000
+        0x0009 | 0x000A | 0x000B | 0x000C | 0x000D | 0x0020 | 0x0085 | 0x00A0 | 0x2000
+            ..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000
     )
 }
 
@@ -174,10 +166,7 @@ impl CMap {
                 }
                 tokens.push(format!(
                     "H{}",
-                    bytes
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
+                    bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
                 ));
                 continue;
             }
@@ -217,10 +206,9 @@ impl CMap {
                         in_codespace = false;
                         let mut i = 0;
                         while i + 1 < tokens.len() {
-                            if let (Some(a), Some(_b)) = (
-                                parse_hex_token(&tokens[i]),
-                                parse_hex_token(&tokens[i + 1]),
-                            ) {
+                            if let (Some(a), Some(_b)) =
+                                (parse_hex_token(&tokens[i]), parse_hex_token(&tokens[i + 1]))
+                            {
                                 if !code_len_set && !a.is_empty() {
                                     code_len = a.len();
                                     code_len_set = true;
@@ -235,10 +223,9 @@ impl CMap {
                         in_bfchar = false;
                         let mut i = 0;
                         while i + 1 < tokens.len() {
-                            if let (Some(src), Some(dst)) = (
-                                parse_hex_token(&tokens[i]),
-                                parse_hex_token(&tokens[i + 1]),
-                            ) {
+                            if let (Some(src), Some(dst)) =
+                                (parse_hex_token(&tokens[i]), parse_hex_token(&tokens[i + 1]))
+                            {
                                 map.insert(src, decode_utf16_be(&dst));
                             }
                             i += 2;
@@ -386,7 +373,11 @@ fn load_font(pdf: &Document, dict: &Dictionary) -> Result<Font> {
     let first = array.first().context("empty DescendantFonts")?;
     let (_, object) = pdf.dereference(first)?;
     let descendant = object.as_dict().context("descendant font dictionary")?;
-    let default_width = descendant.get(b"DW").ok().and_then(number).unwrap_or(1000.0);
+    let default_width = descendant
+        .get(b"DW")
+        .ok()
+        .and_then(number)
+        .unwrap_or(1000.0);
     let mut widths = HashMap::new();
     if let Ok(w) = descendant.get_deref(b"W", pdf) {
         let array = w.as_array().context("W array")?;
@@ -517,14 +508,7 @@ impl<'a> PageExtractor<'a> {
         }
     }
 
-    fn add_unicode(
-        &mut self,
-        chars: &[char],
-        x1: f64,
-        y1: f64,
-        w1: f64,
-        font_size: f64,
-    ) {
+    fn add_unicode(&mut self, chars: &[char], x1: f64, y1: f64, w1: f64, font_size: f64) {
         if chars.is_empty() {
             return;
         }
@@ -541,8 +525,7 @@ impl<'a> PageExtractor<'a> {
         if let Some(word) = &self.cur {
             let sp = x1 - word.x_max;
             let delta = x1 - word.last_x_origin;
-            let overlap =
-                delta.abs() < 0.1 * font_size && (y1 - word.base).abs() < 0.2 * font_size;
+            let overlap = delta.abs() < 0.1 * font_size && (y1 - word.base).abs() < 0.2 * font_size;
             let break_word = overlap
                 || self.last_char_overlap
                 || sp < -0.2 * font_size
@@ -630,13 +613,9 @@ impl<'a> PageExtractor<'a> {
             "BDC" | "BMC" => {
                 let actual = if operation.operator == "BDC" {
                     match operation.operands.as_slice() {
-                        [Object::Name(tag), Object::Dictionary(dict)]
-                            if tag == b"Span" =>
-                        {
+                        [Object::Name(tag), Object::Dictionary(dict)] if tag == b"Span" => {
                             dict.get(b"ActualText").ok().and_then(|o| match o {
-                                Object::String(bytes, _) => {
-                                    Some(decode_pdf_text_string(bytes))
-                                }
+                                Object::String(bytes, _) => Some(decode_pdf_text_string(bytes)),
                                 _ => None,
                             })
                         }
@@ -815,8 +794,7 @@ impl<'a> PageExtractor<'a> {
                             Object::String(bytes, _) => self.draw_string(bytes),
                             _ => {
                                 if let Some(n) = number(item) {
-                                    let tx =
-                                        -(n / 1000.0) * self.font_size * self.horiz_scale;
+                                    let tx = -(n / 1000.0) * self.font_size * self.horiz_scale;
                                     self.tm = mat_mul(mat_translate(tx, 0.0), self.tm);
                                 }
                             }
@@ -925,17 +903,29 @@ endcmap end end";
             env!("CARGO_MANIFEST_DIR"),
             "/../../examples/resume.pdf"
         ));
-        const CV: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/cv.pdf"));
+        const CV: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/cv.pdf"
+        ));
         let resume = extract_pdf_bytes(RESUME).unwrap();
         let normalized = resume.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(normalized.contains("GitHub LinkedIn example.dev Jane Doe"), "{normalized}");
-        assert!(normalized.contains("Skills Languages: Rust"), "{normalized}");
+        assert!(
+            normalized.contains("GitHub LinkedIn example.dev Jane Doe"),
+            "{normalized}"
+        );
+        assert!(
+            normalized.contains("Skills Languages: Rust"),
+            "{normalized}"
+        );
         assert!(!normalized.contains("Languages :"), "{normalized}");
         assert_eq!(resume.matches('\x0c').count(), 1);
 
         let cv = extract_pdf_bytes(CV).unwrap();
         let normalized = cv.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(normalized.contains("Skills Languages: Rust"), "{normalized}");
+        assert!(
+            normalized.contains("Skills Languages: Rust"),
+            "{normalized}"
+        );
         assert!(normalized.contains("Tooling: Cargo"), "{normalized}");
         assert_eq!(cv.matches('\x0c').count(), 2);
     }
