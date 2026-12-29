@@ -14,25 +14,9 @@ if [ ! -x "$CHECKER" ]; then
   exit 1
 fi
 
-# Native CI builds the Rattle PDF emitter from the pinned preview kit so the
-# same job exercises PDF emission, verify replay, and native timing.
-if [ -z "${RATTLE_PDF_EMITTER:-}" ] && [ "${CI:-}" = "true" ] && [ "$(uname -s)" = "Linux" ]; then
-  KITROOT="${RUNNER_TEMP:-/tmp}/rattle-kit-preview.2"
-  mkdir -p "$KITROOT/unpack"
-  echo "== fetching Rattle preview.2 kit and building resume_pdf_emit =="
-  curl -fsSL https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.2/rattle-x86_64-linux.tar.xz \
-    -o "$KITROOT/rattle-x86_64-linux.tar.xz"
-  tar -xJf "$KITROOT/rattle-x86_64-linux.tar.xz" -C "$KITROOT/unpack"
-  KIT=$(find "$KITROOT/unpack" -maxdepth 2 -name cargo-rattle -printf '%h\n' | head -n 1)
-  if [ -z "$KIT" ]; then
-    echo "cannot find cargo-rattle in extracted kit" >&2
-    exit 1
-  fi
-  python3 "$KIT/cargo-rattle" build --release --bin resume_pdf_emit --compiler "$KIT"
-  RATTLE_PDF_EMITTER=target/release/resume_pdf_emit
-  export RATTLE_PDF_EMITTER
-fi
-
+# The Rattle PDF emitter is opt-in only. The default and CI hot path uses the
+# Krilla emitter; set RATTLE_PDF_EMITTER explicitly (after building the emitter)
+# to exercise the Rattle emitter and its dedicated benchmark.
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 

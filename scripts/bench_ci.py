@@ -200,6 +200,9 @@ def pdf_pages(path: Path):
 
 
 def main():
+    # The same-host benchmark always measures the default Krilla emitter path;
+    # the opt-in Rattle emitter has its own scripts/bench_rattle_pdf.py.
+    os.environ.pop("RATTLE_PDF_EMITTER", None)
     if not BIN.is_file():
         sys.exit(f"missing {BIN}; run cargo build --release --locked first")
     if not CHECKER.is_file():

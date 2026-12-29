@@ -5,6 +5,15 @@ generator still shapes text and plans the layout, then sends the accepted plan
 to the Rattle emitter as a flat `RP1` stream; the Rattle binary writes the PDF
 bytes.
 
+The Rattle emitter is **opt-in and kept off the default/CI hot path**. Without
+`--rattle-pdf-emitter PATH` or `RATTLE_PDF_EMITTER`, `rattle-resume` uses the
+Krilla emitter, and `scripts/demo.sh` no longer builds or enables the Rattle
+emitter automatically in CI. `scripts/bench_ci.py` explicitly clears
+`RATTLE_PDF_EMITTER` so its same-host numbers always measure the default Krilla
+path; use `scripts/bench_rattle_pdf.py` or set `RATTLE_PDF_EMITTER` to measure
+the Rattle emitter. The emitter-specific CI table below came from an explicit
+`RATTLE_PDF_EMITTER` benchmark run.
+
 ## What was added
 
 - `pdf/src/main.rt` — Rattle crate `resume_pdf_emit`:
