@@ -219,11 +219,11 @@ impl Document {
                 "{}: empty right field",
                 b.id
             );
-            ensure!(!text(&b.spans).trim().is_empty(), "{}: empty content", b.id);
+            let body = text(&b.spans);
+            ensure!(!body.trim().is_empty(), "{}: empty content", b.id);
             for spans in [&b.spans, &b.right, &b.label] {
                 validate_spans(spans)?;
             }
-            let body = text(&b.spans);
             ensure!(
                 body.len() <= 16000
                     && !body.starts_with(' ')

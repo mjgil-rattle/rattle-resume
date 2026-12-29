@@ -60,76 +60,91 @@ fn export(args: &[String]) -> Result<()> {
             accepted.plan(),
             &staging,
         )?;
-        let mut artifacts = BTreeMap::new();
-        let pdf = resume_pdf::emit(&accepted, &book)?;
-        artifacts.insert("resume.pdf".into(), digest(&pdf));
-        std::fs::write(staging.join("resume.pdf"), &pdf)?;
-        let pending_audit = audit::start_pdftotext(&staging.join("resume.pdf"))?;
-        artifacts.insert(
-            "document.json".into(),
-            bundle::write_json(&staging, "document.json", accepted.document())?,
-        );
-        artifacts.insert(
-            "profile.json".into(),
-            bundle::write_json(&staging, "profile.json", accepted.profile())?,
-        );
-        artifacts.insert(
-            "plan.json".into(),
-            bundle::write_plan_json(&staging, "plan.json", accepted.plan())?,
-        );
-        std::fs::create_dir(staging.join("fonts"))?;
+        let staging_ref = &staging;
+        let accepted_ref = &accepted;
+        let font_data = [
+            book.data(Face::Regular),
+            book.data(Face::Bold),
+            book.data(Face::Italic),
+        ];
         let font_hashes = book.hashes();
-        for (face, name) in [
-            (Face::Regular, "regular"),
-            (Face::Bold, "bold"),
-            (Face::Italic, "italic"),
-        ] {
-            std::fs::write(staging.join(format!("fonts/{name}.otf")), book.data(face))?;
-            artifacts.insert(
-                format!("fonts/{name}.otf"),
-                font_hashes[face.index()].clone(),
-            );
-        }
-        let license = include_bytes!("../../../assets/fonts/LICENSE.txt");
-        std::fs::write(staging.join("fonts/LICENSE.txt"), license)?;
-        artifacts.insert("fonts/LICENSE.txt".into(), digest(license));
-        artifacts.insert(
-            "fonts.json".into(),
+        std::thread::scope(|scope| -> Result<()> {
+            let files = scope.spawn(move || -> Result<BTreeMap<String, String>> {
+                let mut artifacts = BTreeMap::new();
+                artifacts.insert(
+                    "document.json".into(),
+                    bundle::write_json(staging_ref, "document.json", accepted_ref.document())?,
+                );
+                artifacts.insert(
+                    "profile.json".into(),
+                    bundle::write_json(staging_ref, "profile.json", accepted_ref.profile())?,
+                );
+                artifacts.insert(
+                    "plan.json".into(),
+                    bundle::write_plan_json(staging_ref, "plan.json", accepted_ref.plan())?,
+                );
+                std::fs::create_dir(staging_ref.join("fonts"))?;
+                for ((data, hash), name) in font_data
+                    .into_iter()
+                    .zip(font_hashes.iter())
+                    .zip(["regular", "bold", "italic"])
+                {
+                    std::fs::write(staging_ref.join(format!("fonts/{name}.otf")), data)?;
+                    artifacts.insert(format!("fonts/{name}.otf"), hash.clone());
+                }
+                let license = include_bytes!("../../../assets/fonts/LICENSE.txt");
+                std::fs::write(staging_ref.join("fonts/LICENSE.txt"), license)?;
+                artifacts.insert("fonts/LICENSE.txt".into(), digest(license));
+                artifacts.insert(
+                    "fonts.json".into(),
+                    bundle::write_json(
+                        staging_ref,
+                        "fonts.json",
+                        &serde_json::json!({
+                            "family": "Linux Libertine O",
+                            "face_index": 0,
+                            "units_per_em": 1000,
+                            "faces": ["regular", "bold", "italic"],
+                            "sha256": font_hashes,
+                            "shaper": "harfrust 0.14.0",
+                            "bounds": "ttf-parser 0.25.1; outward rounded, 2 grid units adapter envelope",
+                            "features": "HarfRust defaults; smcp=1 for small_caps spans; no c2sc, fallback, or synthetic caps; static faces"
+                        }),
+                    )?,
+                );
+                let cargo_lock = include_bytes!("../../../Cargo.lock");
+                std::fs::write(staging_ref.join("Cargo.lock"), cargo_lock)?;
+                artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
+                Ok(artifacts)
+            });
+            let pdf = resume_pdf::emit(&accepted, &book)?;
+            let mut pdf_artifacts = BTreeMap::new();
+            pdf_artifacts.insert("resume.pdf".into(), digest(&pdf));
+            std::fs::write(staging.join("resume.pdf"), &pdf)?;
+            let pending_audit = audit::start_pdftotext(&staging.join("resume.pdf"))?;
+            let audit = audit::finish_pdf_text(
+                pending_audit,
+                &pdf,
+                accepted.document(),
+                accepted.profile(),
+                accepted.plan(),
+            )?;
+            pdf_artifacts.insert("pdf-audit.txt".into(), digest(audit.as_bytes()));
+            std::fs::write(staging.join("pdf-audit.txt"), audit)?;
+            let (rr1_digest, report) = pending_check.finish()?;
+            pdf_artifacts.insert("layout.rr1".into(), rr1_digest);
+            pdf_artifacts.insert("proof.log".into(), digest(report.as_bytes()));
+            let mut artifacts = files
+                .join()
+                .map_err(|_| anyhow::anyhow!("bundle artifact writer panicked"))??;
+            artifacts.extend(pdf_artifacts);
             bundle::write_json(
                 &staging,
-                "fonts.json",
-                &serde_json::json!({
-                    "family": "Linux Libertine O",
-                    "face_index": 0,
-                    "units_per_em": 1000,
-                    "faces": ["regular", "bold", "italic"],
-                    "sha256": font_hashes,
-                    "shaper": "harfrust 0.14.0",
-                    "bounds": "ttf-parser 0.25.1; outward rounded, 2 grid units adapter envelope",
-                    "features": "HarfRust defaults; smcp=1 for small_caps spans; no c2sc, fallback, or synthetic caps; static faces"
-                }),
-            )?,
-        );
-        let cargo_lock = include_bytes!("../../../Cargo.lock");
-        std::fs::write(staging.join("Cargo.lock"), cargo_lock)?;
-        artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
-        let audit = audit::finish_pdf_text(
-            pending_audit,
-            &pdf,
-            accepted.document(),
-            accepted.profile(),
-            accepted.plan(),
-        )?;
-        artifacts.insert("pdf-audit.txt".into(), digest(audit.as_bytes()));
-        std::fs::write(staging.join("pdf-audit.txt"), audit)?;
-        let (rr1_digest, report) = pending_check.finish()?;
-        artifacts.insert("layout.rr1".into(), rr1_digest);
-        artifacts.insert("proof.log".into(), digest(report.as_bytes()));
-        bundle::write_json(
-            &staging,
-            "manifest.json",
-            &bundle::manifest_from_digests(artifacts, accepted.plan(), checker.digest())?,
-        )?;
+                "manifest.json",
+                &bundle::manifest_from_digests(artifacts, accepted.plan(), checker.digest())?,
+            )?;
+            Ok(())
+        })?;
         ensure!(
             !out.exists(),
             "output appeared during export; bundle not replaced"

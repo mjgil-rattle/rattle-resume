@@ -56,7 +56,7 @@ impl Encoder {
     }
 
     fn new() -> Self {
-        let mut out = Vec::with_capacity(128 * 1024);
+        let mut out = Vec::with_capacity(320 * 1024);
         out.extend_from_slice(b"RR1\n");
         Self { out }
     }
@@ -332,6 +332,7 @@ pub fn encode_rattle(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) 
 /// Run the proved `resume_rattle_check` binary on an `RR1` file and return
 /// whether the layout was accepted (`verdict=true`).
 fn rattle_command(binary: &Path) -> Result<Command> {
+    #[allow(unused_mut)]
     let mut command = Command::new(binary);
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     {

@@ -3,7 +3,8 @@ use anyhow::{ensure, Context, Result};
 use resume_model::*;
 use std::{cell::RefCell, collections::HashMap};
 
-type ShapeKey = (String, usize, i64, Option<String>, bool);
+type ShapeKey = (usize, i64, bool);
+type RunCache = HashMap<ShapeKey, HashMap<String, ShapedRun>>;
 type PlanKey = (
     usize,
     bool,
@@ -45,8 +46,10 @@ pub struct FontBook {
     hashes: [String; 3],
     fonts: [harfrust::Font; 3],
     plans: RefCell<HashMap<PlanKey, harfrust::ShapePlan>>,
-    cache: RefCell<HashMap<ShapeKey, ShapedRun>>,
+    cache: RefCell<RunCache>,
     box_cache: [BoxCache; 3],
+    buffer: RefCell<harfrust::Buffer>,
+    ascii_present: RefCell<[[bool; 128]; 3]>,
 }
 impl FontBook {
     pub fn bundled() -> Result<Self> {
@@ -62,6 +65,8 @@ impl FontBook {
             plans: RefCell::new(HashMap::new()),
             cache: RefCell::new(HashMap::new()),
             box_cache,
+            buffer: RefCell::new(harfrust::Buffer::new()),
+            ascii_present: RefCell::new([[false; 128]; 3]),
         })
     }
     pub fn parsed(&self, face: Face) -> Result<ParsedFace<'_>> {
@@ -138,7 +143,7 @@ impl FontBook {
         size: i64,
         link: Option<String>,
     ) -> Result<ShapedRun> {
-        self.shape_with_caps(text, face, size, link, false)
+        self.shape_with_caps(text, face, size, link, false, true)
     }
     fn shape_with_caps(
         &self,
@@ -147,38 +152,50 @@ impl FontBook {
         size: i64,
         link: Option<String>,
         small_caps: bool,
+        cache_result: bool,
     ) -> Result<ShapedRun> {
         ensure!((pt(8)..=pt(36)).contains(&size), "unsupported font size");
-        let key = (
-            text.to_owned(),
-            face.index(),
-            size,
-            link.clone(),
-            small_caps,
-        );
-        if let Some(cached) = self.cache.borrow().get(&key) {
-            return Ok(cached.clone());
-        }
         let face_index = face.index();
+        let key = (face_index, size, small_caps);
+        let hit = {
+            let cache = self.cache.borrow();
+            cache.get(&key).and_then(|runs| runs.get(text)).cloned()
+        };
+        if let Some(mut cached) = hit {
+            cached.link = link;
+            return Ok(cached);
+        }
         let shaping_font = &self.fonts[face_index];
         let font = harfrust::ShaperFont::new(shaping_font);
         let mut ascii_alpha = false;
         let mut all_ascii = true;
+        let mut ascii_present = self.ascii_present.borrow_mut();
         for c in text.chars() {
-            ensure!(
-                font.nominal_glyph(c as u32).is_some(),
-                "missing glyph U+{:04X}",
-                c as u32
-            );
             if c.is_ascii() {
+                let slot = c as usize;
+                if !ascii_present[face_index][slot] {
+                    ensure!(
+                        font.nominal_glyph(c as u32).is_some(),
+                        "missing glyph U+{:04X}",
+                        c as u32
+                    );
+                    ascii_present[face_index][slot] = true;
+                }
                 if c.is_ascii_alphabetic() {
                     ascii_alpha = true;
                 }
             } else {
+                ensure!(
+                    font.nominal_glyph(c as u32).is_some(),
+                    "missing glyph U+{:04X}",
+                    c as u32
+                );
                 all_ascii = false;
             }
         }
-        let mut buffer = harfrust::Buffer::new();
+        drop(ascii_present);
+        let mut buffer = self.buffer.borrow_mut();
+        buffer.reset();
         buffer.push_str(text);
         if all_ascii {
             buffer.set_direction(harfrust::Direction::LeftToRight);
@@ -210,40 +227,32 @@ impl FontBook {
         drop(plans);
         let infos = buffer.glyph_infos();
         let positions = buffer.glyph_positions();
-        let ids = infos
-            .iter()
-            .map(|info| {
-                let id = u16::try_from(info.glyph_id)?;
-                ensure!(id != 0, "missing shaped glyph");
-                Ok(id)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let boxes = self.glyph_boxes(face, &ids)?;
-        // Resolve cluster ends in one backward pass instead of scanning the
-        // remaining glyphs for every glyph.
-        let mut ends = vec![text.len(); infos.len()];
-        for i in (0..infos.len().saturating_sub(1)).rev() {
-            ends[i] = if infos[i].cluster == infos[i + 1].cluster {
-                ends[i + 1]
-            } else {
-                infos[i + 1].cluster as usize
-            };
+        for info in infos {
+            let id = u16::try_from(info.glyph_id)?;
+            ensure!(id != 0, "missing shaped glyph");
         }
-        let mut glyphs = vec![];
+        self.prepare_glyph_boxes(face, infos.iter().map(|info| info.glyph_id as u16))?;
+        let boxes = self.box_cache[face_index].borrow();
+        let mut glyphs = Vec::with_capacity(infos.len());
         let mut pen: i64 = 0;
-        for (i, ((info, pos), (&id, bounds))) in infos
-            .iter()
-            .zip(positions)
-            .zip(ids.iter().zip(&boxes))
-            .enumerate()
-        {
+        let mut next_cluster = 0;
+        for (i, (info, pos)) in infos.iter().zip(positions).enumerate() {
+            if i == next_cluster {
+                next_cluster += 1;
+                while next_cluster < infos.len() && infos[next_cluster].cluster == info.cluster {
+                    next_cluster += 1;
+                }
+            }
+            let id = info.glyph_id as u16;
             let start = info.cluster as usize;
-            let end = ends[i];
+            let end = infos
+                .get(next_cluster)
+                .map_or(text.len(), |next| next.cluster as usize);
             ensure!(
                 start < end && text.is_char_boundary(start) && text.is_char_boundary(end),
                 "invalid shaping cluster"
             );
-            let bounds = bounds.map(|b| Rect {
+            let bounds = boxes[id as usize].flatten().map(|b| Rect {
                 left: floor_div(i64::from(b.x_min) * size, 1000) - 2,
                 top: floor_div(-i64::from(b.y_max) * size, 1000) - 2,
                 right: ceil_div(i64::from(b.x_max) * size, 1000) + 2,
@@ -261,11 +270,12 @@ impl FontBook {
             });
             pen += i64::from(pos.x_advance);
         }
+        drop(boxes);
         ensure!(
             text.is_empty() || !glyphs.is_empty(),
             "empty shaping output"
         );
-        let run = ShapedRun {
+        let mut run = ShapedRun {
             text: text.into(),
             face,
             small: false,
@@ -273,13 +283,19 @@ impl FontBook {
             size,
             advance: round_div(pen * size, 1000),
             glyphs,
-            link,
+            link: None,
         };
-        let mut cache = self.cache.borrow_mut();
-        if cache.len() >= 4096 {
-            cache.clear();
+        if cache_result {
+            let mut cache = self.cache.borrow_mut();
+            if cache.get(&key).is_some_and(|runs| runs.len() >= 4096) {
+                cache.remove(&key);
+            }
+            cache
+                .entry(key)
+                .or_default()
+                .insert(text.to_owned(), run.clone());
         }
-        cache.insert(key, run.clone());
+        run.link = link;
         Ok(run)
     }
     pub fn runs(&self, spans: &[Span], size: i64, mut x: i64, y: i64) -> Result<Vec<Run>> {
@@ -292,6 +308,7 @@ impl FontBook {
                 actual_size,
                 span.link.clone(),
                 span.small_caps,
+                true,
             )?;
             shape.small = span.small;
             out.push(Run { x, y, shape });
@@ -326,6 +343,7 @@ impl FontBook {
                         actual_size,
                         span.link.clone(),
                         span.small_caps,
+                        false,
                     )?;
                     shape.small = span.small;
                     out.push(Run { x, y, shape });
