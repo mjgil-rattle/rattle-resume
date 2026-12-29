@@ -336,9 +336,7 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
             .map(|r| r.x + r.shape.advance)
             .max()
             .unwrap_or(x);
-        let ink_edge = line_ink[0]
-            .map(|ink| ink.right)
-            .unwrap_or(left_edge);
+        let ink_edge = line_ink[0].map(|ink| ink.right).unwrap_or(left_edge);
         let right_edge = right_ink
             .map(|ink| ink.left)
             .unwrap_or(right_x)
