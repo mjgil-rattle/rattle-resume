@@ -150,23 +150,23 @@ The `export-pdf` path emits batched Krilla text runs directly with Krilla
 content-stream compression; the legacy lopdf compaction path is kept only for
 verifying historical bundles.
 
-Same-host GitHub Actions native x86-64 benchmark (run `52401747917`, commit
-`818f985`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
+Same-host GitHub Actions native x86-64 benchmark (run `52445576107`, commit
+`1cadecc`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
 2-page CV):
 
-- Proved checker: **1.2 ms / 2.4 ms** direct; `check` CLI **2.0 / 3.4 ms**.
-- Layout + `RR1` only (`export-rattle`): **10.6 ms / 15.4 ms**.
-- Layout + Krilla PDF only (`export-pdf`): **14.1 ms / 19.8 ms**, peak RSS
-  13.7 / 15.7 MB.
-- Full proof bundle (`export`): **28.8 ms / 39.8 ms**.
+- Proved checker: **1.3 ms / 2.5 ms** direct; `check` CLI **2.4 / 3.6 ms**.
+- Layout + `RR1` only (`export-rattle`): **4.4 ms / 6.9 ms**.
+- Layout + Krilla PDF only (`export-pdf`): **7.6 ms / 11.0 ms**, peak RSS
+  9.7 / 10.9 MB.
+- Full proof bundle (`export`): **20.2 ms / 26.2 ms**.
 - Typst 0.15.1 compile to PDF (same content, fonts and page counts):
-  **41.1 ms / 49.1 ms**, peak RSS 32.1 / 33.5 MB.
+  **47.2 ms / 58.6 ms**, peak RSS 27.5 / 28.9 MB.
 
-PDF-to-PDF, Rattle is **2.9× faster on the one-page résumé and 2.5× faster on
+PDF-to-PDF, Rattle is **6.2× faster on the one-page résumé and 5.3× faster on
 the two-page CV** on the same runner. The Rattle PDFs are slightly larger than
 Typst's (51,985 vs 50,559 bytes and 73,032 vs 69,043 bytes) because the fast
 encoder no longer repacks objects through lopdf. The one-time checker proof
-took **29.1 s** natively on the x86-64 CI runner (11 steps, 88.3 s CPU, 1.17 GB
+took **30.9 s** natively on the x86-64 CI runner (11 steps, 93.4 s CPU, 1.18 GB
 peak RSS) versus 10,337 s under emulation on a 4-vCPU aarch64 host; the proof
 record and checksums are in `docs/proof-verdict/`. Full methodology and caveats
 are in [docs/BLOG.md](docs/BLOG.md) and [docs/TIMINGS.md](docs/TIMINGS.md).

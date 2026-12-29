@@ -71,26 +71,31 @@ Build/test: cold release build 1m52s / 1m16s; test harness rebuild 5.55 s /
 
 ## Same-host CI benchmark: Rattle vs Typst
 
-The latest full benchmark is GitHub Actions run `52401747917` (branch
-`bench-full`, commit `818f985`, `ubuntu-latest`, 4 vCPU, native x86-64,
+The latest full benchmark is GitHub Actions run `52445576107` (branch
+`bench-full`, commit `1cadecc`, `ubuntu-latest`, 4 vCPU, native x86-64,
 Rust 1.94.1, Typst 0.15.1), 15 subprocess runs per command. Medians in
-milliseconds; peak RSS from one instrumented run per command. `export-pdf` now
-uses the fast Krilla-only encoder (batched glyph runs with Krilla content-stream
-compression and no lopdf compaction pass).
+milliseconds; peak RSS from one instrumented run per command. `export-pdf` uses
+the fast Krilla-only encoder (batched glyph runs with Krilla content-stream
+compression and no lopdf compaction pass), and the second speed pass
+(`bf61ce8`) caches HarfRust shape plans, moves pinned font digests to build
+time, streams direct `plan.json` serialization, and overlaps the proved checker
+and Poppler audit with export work.
 
 | Stage | Rattle 1-page | Typst 1-page | Rattle 2-page | Typst 2-page |
 | --- | ---: | ---: | ---: | ---: |
-| Layout + `RR1` only (`export-rattle`) | **10.6** | — | **15.4** | — |
-| Layout + Krilla → PDF (`export-pdf`) | **14.1** | **41.1** | **19.8** | **49.1** |
-| Full proof bundle (`export`) | **28.8** | — | **39.8** | — |
-| Peak RSS, PDF stage | 13.7 MB | 32.1 MB | 15.7 MB | 33.5 MB |
+| Layout + `RR1` only (`export-rattle`) | **4.4** | — | **6.9** | — |
+| Layout + Krilla → PDF (`export-pdf`) | **7.6** | **47.2** | **11.0** | **58.6** |
+| Full proof bundle (`export`) | **20.2** | — | **26.2** | — |
+| Peak RSS, PDF stage | 9.7 MB | 27.5 MB | 10.9 MB | 28.9 MB |
 | Output PDF size | 51,985 B | 50,559 B | 73,032 B | 69,043 B |
 
-The earlier run `52362615557` (commit `1698b9d`, before the fast encoder)
-measured 20.4 / 33.7 ms for `export-rattle`, 45.6 / 80.8 ms for `export-pdf`,
-86.3 / 125.8 ms for the full bundle and 40.7 / 48.0 ms for Typst, with Rattle
-PDFs of 38,092 / 48,138 B. The new encoder is about 3.2–4.1× faster for the
-PDF stage and about 3× faster for the full bundle.
+The previous full run `52401747917` (commit `818f985`, first fast-encoder pass)
+measured 10.6 / 15.4 ms for `export-rattle`, 14.1 / 19.8 ms for `export-pdf`,
+28.8 / 39.8 ms for the full bundle and 41.1 / 49.1 ms for Typst, with the same
+Rattle PDF sizes. The earlier run `52362615557` (commit `1698b9d`, before the
+fast encoder) measured 20.4 / 33.7 ms for `export-rattle`, 45.6 / 80.8 ms for
+`export-pdf`, 86.3 / 125.8 ms for the full bundle and 40.7 / 48.0 ms for Typst,
+with Rattle PDFs of 38,092 / 48,138 B.
 
 Both sides render the same page counts (1 and 2). Typst has no layout-only
 mode, so the apples-to-apples row is layout + PDF. Rattle's `export-pdf` omits
@@ -99,12 +104,12 @@ Typst uses a plain translation of the same content and bundled Linux Libertine
 O fonts, not a pixel-identical layout. The aarch64 host table above is
 cross-host context only and should not be ratioed against these numbers.
 
-The same full-benchmark run also measured the native checker at **1.2 ms /
-2.4 ms** (20-run medians; CLI `check` 2.03 / 3.43 ms), the native x86-64 proof
-(`cargo-rattle prove` with the preview.2 proof kit) at **29.12 s wall (11 steps,
-26.8 s prover)**, 82.32 s user + 5.93 s sys, 1,173 MB peak RSS, exit 0. Clean
-`cargo build --release --locked` took 112.9 s wall (426.7 s CPU, 793 MB) and
-`cargo test --release --locked` 6.46 s wall (22.95 s CPU) with 101 tests
+The same full-benchmark run also measured the native checker at **1.3 ms /
+2.5 ms** (20-run medians; CLI `check` 2.35 / 3.57 ms), the native x86-64 proof
+(`cargo-rattle prove` with the preview.2 proof kit) at **30.90 s wall (11 steps,
+28.7 s prover)**, 87.06 s user + 6.35 s sys, 1,180 MB peak RSS, exit 0. Clean
+`cargo build --release --locked` took 112.0 s wall (421.9 s CPU, 793 MB) and
+`cargo test --release --locked` 8.31 s wall (29.85 s CPU) with 101 tests
 passing.
 
 ## Reproduce
