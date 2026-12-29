@@ -153,28 +153,12 @@ impl FontBook {
     ) -> Result<ShapedRun> {
         self.shape_with_caps(text, face, size, link, false, true)
     }
-    fn shape_with_caps(
+    fn text_properties(
         &self,
         text: &str,
-        face: Face,
-        size: i64,
-        link: Option<String>,
-        small_caps: bool,
-        cache_result: bool,
-    ) -> Result<ShapedRun> {
-        ensure!((pt(8)..=pt(36)).contains(&size), "unsupported font size");
-        let face_index = face.index();
-        let key = (face_index, size, small_caps);
-        let hit = {
-            let cache = self.cache.borrow();
-            cache.get(&key).and_then(|runs| runs.get(text)).cloned()
-        };
-        if let Some(mut cached) = hit {
-            cached.link = link;
-            return Ok(cached);
-        }
-        let shaping_font = &self.fonts[face_index];
-        let font = harfrust::ShaperFont::new(shaping_font);
+        face_index: usize,
+        font: &harfrust::ShaperFont<'_, '_>,
+    ) -> Result<(bool, bool)> {
         let mut ascii_alpha = false;
         let mut all_ascii = true;
         let mut ascii_present = self.ascii_present.borrow_mut();
@@ -201,7 +185,32 @@ impl FontBook {
                 all_ascii = false;
             }
         }
-        drop(ascii_present);
+        Ok((ascii_alpha, all_ascii))
+    }
+
+    fn shape_with_caps(
+        &self,
+        text: &str,
+        face: Face,
+        size: i64,
+        link: Option<String>,
+        small_caps: bool,
+        cache_result: bool,
+    ) -> Result<ShapedRun> {
+        ensure!((pt(8)..=pt(36)).contains(&size), "unsupported font size");
+        let face_index = face.index();
+        let key = (face_index, size, small_caps);
+        let hit = {
+            let cache = self.cache.borrow();
+            cache.get(&key).and_then(|runs| runs.get(text)).cloned()
+        };
+        if let Some(mut cached) = hit {
+            cached.link = link;
+            return Ok(cached);
+        }
+        let shaping_font = &self.fonts[face_index];
+        let font = harfrust::ShaperFont::new(shaping_font);
+        let (ascii_alpha, all_ascii) = self.text_properties(text, face_index, &font)?;
         let mut buffer = self.buffer.borrow_mut();
         buffer.reset();
         buffer.push_str(text);
@@ -306,6 +315,129 @@ impl FontBook {
         run.link = link;
         Ok(run)
     }
+    fn measure_fragment(
+        &self,
+        text: &str,
+        face: Face,
+        size: i64,
+        small_caps: bool,
+        x: i64,
+        left: i64,
+        right: i64,
+    ) -> Result<(bool, i64)> {
+        ensure!((pt(8)..=pt(36)).contains(&size), "unsupported font size");
+        let face_index = face.index();
+        let shaping_font = &self.fonts[face_index];
+        let font = harfrust::ShaperFont::new(shaping_font);
+        let (ascii_alpha, all_ascii) = self.text_properties(text, face_index, &font)?;
+        let mut buffer = self.buffer.borrow_mut();
+        buffer.reset();
+        buffer.push_str(text);
+        if all_ascii {
+            buffer.set_direction(harfrust::Direction::LeftToRight);
+            if ascii_alpha {
+                buffer.set_script(Some(harfrust::Script::LATIN));
+            }
+        } else {
+            buffer.guess_segment_properties();
+        }
+        let caps_feature = [harfrust::Feature::new(harfrust::Tag::new(b"smcp"), 1, ..)];
+        let features = if small_caps { &caps_feature[..] } else { &[] };
+        let direction = buffer.direction();
+        let script = buffer.script();
+        let language = buffer.language().cloned();
+        let language_key = language.as_ref().map(|l| l.as_bytes().to_vec());
+        let plan_key = (face_index, small_caps, direction, script, language_key);
+        let mut plans = self.plans.borrow_mut();
+        let plan = plans.entry(plan_key).or_insert_with(|| {
+            harfrust::ShapePlan::new(shaping_font, direction, script, language.as_ref(), features)
+        });
+        harfrust::shape(
+            &font,
+            &mut buffer,
+            harfrust::ShapeOptions::default()
+                .plan(Some(&*plan))
+                .features(features),
+        )
+        .context("shaping failed")?;
+        drop(plans);
+        let infos = buffer.glyph_infos();
+        let positions = buffer.glyph_positions();
+        for info in infos {
+            let id = u16::try_from(info.glyph_id)?;
+            ensure!(id != 0, "missing shaped glyph");
+        }
+        self.prepare_glyph_boxes(face, infos.iter().map(|info| info.glyph_id as u16))?;
+        let boxes = self.box_cache[face_index].borrow();
+        let mut fit = x >= left;
+        let mut pen: i64 = 0;
+        for (info, pos) in infos.iter().zip(positions) {
+            let id = info.glyph_id as u16;
+            if let Some(b) = boxes[id as usize].flatten() {
+                let bounds_left = floor_div(i64::from(b.x_min) * size, 1000) - 2;
+                let bounds_right = ceil_div(i64::from(b.x_max) * size, 1000) + 2;
+                let glyph_x = round_div((pen + i64::from(pos.x_offset)) * size, 1000);
+                let origin = x + glyph_x;
+                if origin + bounds_left < left || origin + bounds_right > right {
+                    fit = false;
+                }
+            }
+            pen += i64::from(pos.x_advance);
+        }
+        drop(boxes);
+        ensure!(text.is_empty() || !infos.is_empty(), "empty shaping output");
+        let advance = round_div(pen * size, 1000);
+        if x + advance > right {
+            fit = false;
+        }
+        Ok((fit, advance))
+    }
+
+    /// Measure whether a byte range of spans fits `left..=right` and return its
+    /// total advance, without building full glyph runs for candidate breaks.
+    pub fn measure_range(
+        &self,
+        spans: &[Span],
+        start: usize,
+        end: usize,
+        size: i64,
+        mut x: i64,
+        left: i64,
+        right: i64,
+    ) -> Result<(bool, i64)> {
+        let mut fits_all = true;
+        let mut total = 0;
+        let mut offset = 0;
+        for span in spans {
+            let span_len = span.text.len();
+            let lo = start.max(offset);
+            let hi = end.min(offset + span_len);
+            if lo < hi {
+                let slice = &span.text[lo - offset..hi - offset];
+                if !slice.is_empty() {
+                    let actual_size = if span.small { pt(8) } else { size };
+                    let (fit, advance) = self.measure_fragment(
+                        slice,
+                        span.face,
+                        actual_size,
+                        span.small_caps,
+                        x,
+                        left,
+                        right,
+                    )?;
+                    fits_all &= fit;
+                    total += advance;
+                    x += advance;
+                }
+            }
+            offset += span_len;
+            if offset >= end {
+                break;
+            }
+        }
+        Ok((fits_all, total))
+    }
+
     pub fn runs(&self, spans: &[Span], size: i64, mut x: i64, y: i64) -> Result<Vec<Run>> {
         let mut out = vec![];
         for span in spans.iter().filter(|s| !s.text.is_empty()) {

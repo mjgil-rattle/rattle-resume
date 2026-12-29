@@ -56,24 +56,25 @@ fn fragments(
             struct Half {
                 fits: bool,
                 width: i64,
-                runs: Vec<Run>,
             }
-            fn probe<'a>(
-                cache: &'a mut [Option<Half>],
+            fn probe(
+                cache: &mut [Option<Half>],
                 idx: usize,
-                make: &impl Fn(usize, usize) -> Result<Vec<Run>>,
+                spans: &[Span],
                 start: usize,
                 end: usize,
+                book: &FontBook,
+                size: i64,
+                x: i64,
                 left: i64,
                 right: i64,
-            ) -> Result<&'a Half> {
+            ) -> Result<()> {
                 if cache[idx].is_none() {
-                    let runs = make(start, end)?;
-                    let fits = fits(&runs, left, right);
-                    let width = width(&runs);
-                    cache[idx] = Some(Half { fits, width, runs });
+                    let (fits, width) =
+                        book.measure_range(spans, start, end, size, x, left, right)?;
+                    cache[idx] = Some(Half { fits, width });
                 }
-                Ok(cache[idx].as_ref().unwrap())
+                Ok(())
             }
             let n = candidates.len();
             let mut first_cache: Vec<Option<Half>> = (0..n).map(|_| None).collect();
@@ -83,8 +84,19 @@ fn fragments(
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let at = candidates[mid];
-                let first = probe(&mut first_cache, mid, &make, 0, at, p.margin, right)?;
-                if first.fits {
+                probe(
+                    &mut first_cache,
+                    mid,
+                    &b.spans,
+                    0,
+                    at,
+                    book,
+                    size,
+                    x,
+                    p.margin,
+                    right,
+                )?;
+                if first_cache[mid].as_ref().unwrap().fits {
                     lo = mid + 1;
                 } else {
                     hi = mid;
@@ -96,16 +108,19 @@ fn fragments(
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let at = candidates[mid];
-                let second = probe(
+                probe(
                     &mut second_cache,
                     mid,
-                    &make,
+                    &b.spans,
                     at + 1,
                     body.len(),
+                    book,
+                    size,
+                    x,
                     p.margin,
                     right,
                 )?;
-                if second.fits {
+                if second_cache[mid].as_ref().unwrap().fits {
                     hi = mid;
                 } else {
                     lo = mid + 1;
@@ -118,17 +133,33 @@ fn fragments(
                 while lo < hi {
                     let mid = (lo + hi) / 2;
                     let at = candidates[mid];
-                    let first = probe(&mut first_cache, mid, &make, 0, at, p.margin, right)?;
-                    let second = probe(
-                        &mut second_cache,
+                    probe(
+                        &mut first_cache,
                         mid,
-                        &make,
-                        at + 1,
-                        body.len(),
+                        &b.spans,
+                        0,
+                        at,
+                        book,
+                        size,
+                        x,
                         p.margin,
                         right,
                     )?;
-                    if first.width >= second.width {
+                    probe(
+                        &mut second_cache,
+                        mid,
+                        &b.spans,
+                        at + 1,
+                        body.len(),
+                        book,
+                        size,
+                        x,
+                        p.margin,
+                        right,
+                    )?;
+                    if first_cache[mid].as_ref().unwrap().width
+                        >= second_cache[mid].as_ref().unwrap().width
+                    {
                         hi = mid;
                     } else {
                         lo = mid + 1;
@@ -144,28 +175,17 @@ fn fragments(
                 }
                 for idx in indices {
                     let at = candidates[idx];
-                    let first = probe(&mut first_cache, idx, &make, 0, at, p.margin, right)?;
-                    let second = probe(
-                        &mut second_cache,
-                        idx,
-                        &make,
-                        at + 1,
-                        body.len(),
-                        p.margin,
-                        right,
-                    )?;
-                    if !first.fits || !second.fits {
+                    let first = make(0, at)?;
+                    if !fits(&first, p.margin, right) {
                         continue;
                     }
-                    let cost = (first.width - second.width).abs();
+                    let second = make(at + 1, body.len())?;
+                    if !fits(&second, p.margin, right) {
+                        continue;
+                    }
+                    let cost = (width(&first) - width(&second)).abs();
                     if best.as_ref().is_none_or(|(c, _)| cost < *c) {
-                        best = Some((
-                            cost,
-                            vec![
-                                (0, at, first.runs.clone()),
-                                (at + 1, body.len(), second.runs.clone()),
-                            ],
-                        ));
+                        best = Some((cost, vec![(0, at, first), (at + 1, body.len(), second)]));
                     }
                 }
             }
