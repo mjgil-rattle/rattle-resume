@@ -242,6 +242,15 @@ fn fragments(
     )
 }
 
+fn ink_extent(runs: &[Run]) -> Option<Rect> {
+    runs.iter().flat_map(run_bounds).reduce(|a, b| Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    })
+}
+
 fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
     let left = p.margin;
     let right = p.width - p.margin;
@@ -309,18 +318,17 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         "{}: line count violates policy",
         b.id
     );
+    let line_ink: Vec<Option<Rect>> = lines.iter().map(|line| ink_extent(&line.runs)).collect();
     let mut right_runs = book.runs(&b.right, size, 0, baseline)?;
-    let right_extent = right_runs
-        .iter()
-        .flat_map(run_bounds)
-        .map(|b| b.right)
-        .max()
+    let right_extent = ink_extent(&right_runs)
+        .map(|ink| ink.right)
         .unwrap_or(0)
         .max(width(&right_runs));
     let right_x = right - p.right_inset - right_extent - 2;
     for r in &mut right_runs {
         r.x += right_x;
     }
+    let right_ink = ink_extent(&right_runs);
     if !right_runs.is_empty() {
         let left_edge = lines[0]
             .runs
@@ -328,18 +336,11 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
             .map(|r| r.x + r.shape.advance)
             .max()
             .unwrap_or(x);
-        let ink_edge = lines[0]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.right)
-            .max()
+        let ink_edge = line_ink[0]
+            .map(|ink| ink.right)
             .unwrap_or(left_edge);
-        let right_edge = right_runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.left)
-            .min()
+        let right_edge = right_ink
+            .map(|ink| ink.left)
             .unwrap_or(right_x)
             .min(right_x);
         ensure!(
@@ -349,20 +350,12 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         );
         ensure!(left_edge.max(ink_edge)+p.row_gap<=right_edge,"{}: left/right row gap is smaller than {:.2} pt (left edge {:.2}, right field {:.2}, usable right {:.2})",b.id,p.row_gap as f64/GRID as f64,left_edge.max(ink_edge) as f64/GRID as f64,right_edge as f64/GRID as f64,right as f64/GRID as f64);
     }
-    for pair in lines.windows(2) {
-        let bottom = pair[0]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.bottom)
-            .max()
+    for (index, pair) in lines.windows(2).enumerate() {
+        let bottom = line_ink[index]
+            .map(|ink| ink.bottom)
             .unwrap_or(pair[0].baseline);
-        let top = pair[1]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.top)
-            .min()
+        let top = line_ink[index + 1]
+            .map(|ink| ink.top)
             .unwrap_or(pair[1].baseline);
         ensure!(
             bottom <= top,
@@ -408,14 +401,15 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         right,
         bottom,
     };
-    for r in lines
+    let prefix_ink = ink_extent(&prefix);
+    for ink in line_ink
         .iter()
-        .flat_map(|l| &l.runs)
-        .chain(&prefix)
-        .chain(&right_runs)
+        .flatten()
+        .chain(prefix_ink.iter())
+        .chain(right_ink.iter())
     {
         ensure!(
-            run_bounds(r).all(|v| region.contains(v)),
+            region.contains(*ink),
             "{}: glyph ink exceeds line/block bounds",
             b.id
         );
