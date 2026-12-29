@@ -1,12 +1,17 @@
 //! Pinned static Libertine faces and final-fragment shaping.
 use anyhow::{ensure, Context, Result};
 use resume_model::*;
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{cell::RefCell, collections::HashMap};
+
 type ShapeKey = (String, usize, i64, Option<String>, bool);
+type PlanKey = (
+    usize,
+    bool,
+    harfrust::Direction,
+    Option<harfrust::Script>,
+    Option<Vec<u8>>,
+);
+type BoxCache = RefCell<Vec<Option<Option<ttf_parser::Rect>>>>;
 
 const REGULAR: &[u8] = include_bytes!("../../../assets/fonts/regular.otf");
 const BOLD: &[u8] = include_bytes!("../../../assets/fonts/bold.otf");
@@ -14,52 +19,47 @@ const ITALIC: &[u8] = include_bytes!("../../../assets/fonts/italic.otf");
 
 pub use ttf_parser::{Face as ParsedFace, GlyphId};
 
+struct LoadedFace {
+    hash: String,
+    font: harfrust::Font,
+    glyph_count: usize,
+}
+
+fn load_face(data: &'static [u8], hash: &'static str) -> Result<LoadedFace> {
+    let face = ttf_parser::Face::parse(data, 0)?;
+    ensure!(
+        face.units_per_em() == 1000 && !face.is_variable(),
+        "initial PDF contract requires static 1000-UPEM fonts"
+    );
+    let glyph_count = face.number_of_glyphs() as usize;
+    let font = harfrust::Font::new(data, 0).context("load shaped font")?;
+    Ok(LoadedFace {
+        hash: hash.to_owned(),
+        font,
+        glyph_count,
+    })
+}
+
 pub struct FontBook {
-    bytes: [Arc<Vec<u8>>; 3],
+    bytes: [&'static [u8]; 3],
     hashes: [String; 3],
-    coverage: [HashSet<char>; 3],
     fonts: [harfrust::Font; 3],
+    plans: RefCell<HashMap<PlanKey, harfrust::ShapePlan>>,
     cache: RefCell<HashMap<ShapeKey, ShapedRun>>,
-    box_cache: [RefCell<HashMap<u16, Option<ttf_parser::Rect>>>; 3],
+    box_cache: [BoxCache; 3],
 }
 impl FontBook {
     pub fn bundled() -> Result<Self> {
-        let bytes: [Arc<Vec<u8>>; 3] = [
-            Arc::new(REGULAR.to_vec()),
-            Arc::new(BOLD.to_vec()),
-            Arc::new(ITALIC.to_vec()),
-        ];
-        let mut coverage = [HashSet::new(), HashSet::new(), HashSet::new()];
-        for (index, data) in bytes.iter().enumerate() {
-            let face = ttf_parser::Face::parse(data, 0)?;
-            ensure!(
-                face.units_per_em() == 1000 && !face.is_variable(),
-                "initial PDF contract requires static 1000-UPEM fonts"
-            );
-            if let Some(cmap) = face.tables().cmap {
-                for subtable in cmap.subtables {
-                    if subtable.is_unicode() {
-                        subtable.codepoints(|cp| {
-                            if subtable.glyph_index(cp).is_some() {
-                                if let Some(c) = char::from_u32(cp) {
-                                    coverage[index].insert(c);
-                                }
-                            }
-                        });
-                    }
-                }
-            }
-        }
-        let hashes = std::array::from_fn(|i| digest(bytes[i].as_slice()));
-        let fonts = std::array::from_fn(|i| {
-            harfrust::Font::new(bytes[i].as_ref().clone(), 0).expect("validated font")
-        });
-        let box_cache = std::array::from_fn(|_| RefCell::new(HashMap::new()));
+        let regular = load_face(REGULAR, env!("RATTLE_FONT_SHA256_REGULAR"))?;
+        let bold = load_face(BOLD, env!("RATTLE_FONT_SHA256_BOLD"))?;
+        let italic = load_face(ITALIC, env!("RATTLE_FONT_SHA256_ITALIC"))?;
+        let glyph_counts = [regular.glyph_count, bold.glyph_count, italic.glyph_count];
+        let box_cache = std::array::from_fn(|i| RefCell::new(vec![None; glyph_counts[i]]));
         Ok(Self {
-            bytes,
-            hashes,
-            coverage,
-            fonts,
+            bytes: [REGULAR, BOLD, ITALIC],
+            hashes: [regular.hash, bold.hash, italic.hash],
+            fonts: [regular.font, bold.font, italic.font],
+            plans: RefCell::new(HashMap::new()),
             cache: RefCell::new(HashMap::new()),
             box_cache,
         })
@@ -67,41 +67,69 @@ impl FontBook {
     pub fn parsed(&self, face: Face) -> Result<ParsedFace<'_>> {
         Ok(ttf_parser::Face::parse(self.data(face), 0)?)
     }
-    pub fn data(&self, face: Face) -> &[u8] {
-        self.bytes[face.index()].as_slice()
+    pub fn data(&self, face: Face) -> &'static [u8] {
+        self.bytes[face.index()]
     }
-    /// Share the pinned font bytes with PDF emission without copying them again.
-    pub fn data_arc(&self, face: Face) -> Arc<Vec<u8>> {
-        Arc::clone(&self.bytes[face.index()])
+    pub fn hash(&self, face: Face) -> &str {
+        &self.hashes[face.index()]
     }
     pub fn hashes(&self) -> Vec<String> {
         self.hashes.to_vec()
     }
-    fn ensure_glyph_boxes(&self, face: Face, ids: &[u16]) -> Result<()> {
+    fn prepare_glyph_boxes<I>(&self, face: Face, ids: I) -> Result<()>
+    where
+        I: IntoIterator<Item = u16>,
+        I::IntoIter: Clone,
+    {
         let index = face.index();
-        {
-            let cache = self.box_cache[index].borrow();
-            if ids.iter().all(|id| cache.contains_key(id)) {
-                return Ok(());
+        let mut cache = self.box_cache[index].borrow_mut();
+        let mut missing = false;
+        let ids = ids.into_iter();
+        for id in ids.clone() {
+            let slot = id as usize;
+            if slot >= cache.len() {
+                cache.resize(slot + 1, None);
+            }
+            if cache[slot].is_none() {
+                missing = true;
             }
         }
+        if !missing {
+            return Ok(());
+        }
         let parsed = ttf_parser::Face::parse(self.data(face), 0)?;
-        let mut cache = self.box_cache[index].borrow_mut();
-        for &id in ids {
-            cache
-                .entry(id)
-                .or_insert_with(|| parsed.glyph_bounding_box(GlyphId(id)));
+        for id in ids {
+            let slot = id as usize;
+            if cache[slot].is_none() {
+                cache[slot] = Some(parsed.glyph_bounding_box(GlyphId(id)));
+            }
         }
         Ok(())
     }
     /// Raw font-unit glyph bounding boxes, cached per face across layouts and RR1 encoding.
     pub fn glyph_boxes(&self, face: Face, ids: &[u16]) -> Result<Vec<Option<ttf_parser::Rect>>> {
-        self.ensure_glyph_boxes(face, ids)?;
+        self.prepare_glyph_boxes(face, ids.iter().copied())?;
         let cache = self.box_cache[face.index()].borrow();
         Ok(ids
             .iter()
-            .map(|id| cache.get(id).copied().flatten())
+            .map(|&id| cache.get(id as usize).copied().flatten().flatten())
             .collect())
+    }
+    /// Prepare glyph boxes, then return one cached bounding box without hashing.
+    pub fn prepare_glyph_boxes_iter<I>(&self, face: Face, ids: I) -> Result<()>
+    where
+        I: IntoIterator<Item = u16>,
+        I::IntoIter: Clone,
+    {
+        self.prepare_glyph_boxes(face, ids)
+    }
+    pub fn glyph_box(&self, face: Face, id: u16) -> Option<ttf_parser::Rect> {
+        self.box_cache[face.index()]
+            .borrow()
+            .get(id as usize)
+            .copied()
+            .flatten()
+            .flatten()
     }
     pub fn shape(
         &self,
@@ -131,22 +159,55 @@ impl FontBook {
         if let Some(cached) = self.cache.borrow().get(&key) {
             return Ok(cached.clone());
         }
-        let supported = &self.coverage[face.index()];
+        let face_index = face.index();
+        let shaping_font = &self.fonts[face_index];
+        let font = harfrust::ShaperFont::new(shaping_font);
+        let mut ascii_alpha = false;
+        let mut all_ascii = true;
         for c in text.chars() {
-            ensure!(supported.contains(&c), "missing glyph U+{:04X}", c as u32);
+            ensure!(
+                font.nominal_glyph(c as u32).is_some(),
+                "missing glyph U+{:04X}",
+                c as u32
+            );
+            if c.is_ascii() {
+                if c.is_ascii_alphabetic() {
+                    ascii_alpha = true;
+                }
+            } else {
+                all_ascii = false;
+            }
         }
-        let font = harfrust::ShaperFont::new(&self.fonts[face.index()]);
         let mut buffer = harfrust::Buffer::new();
         buffer.push_str(text);
-        buffer.guess_segment_properties();
+        if all_ascii {
+            buffer.set_direction(harfrust::Direction::LeftToRight);
+            if ascii_alpha {
+                buffer.set_script(Some(harfrust::Script::LATIN));
+            }
+        } else {
+            buffer.guess_segment_properties();
+        }
         let caps_feature = [harfrust::Feature::new(harfrust::Tag::new(b"smcp"), 1, ..)];
         let features = if small_caps { &caps_feature[..] } else { &[] };
+        let direction = buffer.direction();
+        let script = buffer.script();
+        let language = buffer.language().cloned();
+        let language_key = language.as_ref().map(|l| l.as_bytes().to_vec());
+        let plan_key = (face_index, small_caps, direction, script, language_key);
+        let mut plans = self.plans.borrow_mut();
+        let plan = plans.entry(plan_key).or_insert_with(|| {
+            harfrust::ShapePlan::new(shaping_font, direction, script, language.as_ref(), features)
+        });
         harfrust::shape(
             &font,
             &mut buffer,
-            harfrust::ShapeOptions::default().features(features),
+            harfrust::ShapeOptions::default()
+                .plan(Some(&*plan))
+                .features(features),
         )
         .context("shaping failed")?;
+        drop(plans);
         let infos = buffer.glyph_infos();
         let positions = buffer.glyph_positions();
         let ids = infos
@@ -235,6 +296,46 @@ impl FontBook {
             shape.small = span.small;
             out.push(Run { x, y, shape });
             x += out.last().unwrap().shape.advance;
+        }
+        Ok(out)
+    }
+    /// Shape the byte range `start..end` of concatenated spans without allocating
+    /// sliced span copies for every candidate line break.
+    pub fn runs_range(
+        &self,
+        spans: &[Span],
+        start: usize,
+        end: usize,
+        size: i64,
+        mut x: i64,
+        y: i64,
+    ) -> Result<Vec<Run>> {
+        let mut out = vec![];
+        let mut offset = 0;
+        for span in spans {
+            let span_len = span.text.len();
+            let lo = start.max(offset);
+            let hi = end.min(offset + span_len);
+            if lo < hi {
+                let slice = &span.text[lo - offset..hi - offset];
+                if !slice.is_empty() {
+                    let actual_size = if span.small { pt(8) } else { size };
+                    let mut shape = self.shape_with_caps(
+                        slice,
+                        span.face,
+                        actual_size,
+                        span.link.clone(),
+                        span.small_caps,
+                    )?;
+                    shape.small = span.small;
+                    out.push(Run { x, y, shape });
+                    x += out.last().unwrap().shape.advance;
+                }
+            }
+            offset += span_len;
+            if offset >= end {
+                break;
+            }
         }
         Ok(out)
     }
