@@ -16,19 +16,47 @@ struct Encoder {
     out: Vec<u8>,
 }
 
+static DIGIT_PAIRS: &[u8; 200] = b"00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
 #[inline]
 fn write_digits(out: &mut Vec<u8>, mut value: u64) {
+    if value < 10 {
+        out.push(b'0' + value as u8);
+        return;
+    }
     let mut buf = [0u8; 20];
     let mut pos = buf.len();
-    loop {
+    while value >= 100 {
+        let rem = (value % 100) as usize * 2;
+        pos -= 2;
+        buf[pos] = DIGIT_PAIRS[rem];
+        buf[pos + 1] = DIGIT_PAIRS[rem + 1];
+        value /= 100;
+    }
+    if value < 10 {
         pos -= 1;
-        buf[pos] = b'0' + (value % 10) as u8;
-        value /= 10;
-        if value == 0 {
-            break;
-        }
+        buf[pos] = b'0' + value as u8;
+    } else {
+        let rem = value as usize * 2;
+        pos -= 2;
+        buf[pos] = DIGIT_PAIRS[rem];
+        buf[pos + 1] = DIGIT_PAIRS[rem + 1];
     }
     out.extend_from_slice(&buf[pos..]);
+}
+
+#[inline]
+fn push_byte_decimal(out: &mut Vec<u8>, byte: u8) {
+    if byte >= 100 {
+        out.push(b'0' + byte / 100);
+        let rem = (byte % 100) as usize * 2;
+        out.extend_from_slice(&DIGIT_PAIRS[rem..rem + 2]);
+    } else if byte >= 10 {
+        let rem = byte as usize * 2;
+        out.extend_from_slice(&DIGIT_PAIRS[rem..rem + 2]);
+    } else {
+        out.push(b'0' + byte);
+    }
 }
 
 #[inline]
@@ -133,7 +161,8 @@ impl Encoder {
             tail.extend_from_slice(if span.small { b"1\n" } else { b"0\n" });
             tail.extend_from_slice(if span.small_caps { b"1\n" } else { b"0\n" });
             for byte in span.text.bytes() {
-                push_u64(&mut self.out, u64::from(byte));
+                push_byte_decimal(&mut self.out, byte);
+                self.out.push(b'\n');
                 self.out.extend_from_slice(&tail);
             }
         }
@@ -149,22 +178,25 @@ impl Encoder {
         self.i64(r.shape.advance);
         self.bytes(r.shape.text.as_bytes())?;
         self.u32(r.shape.glyphs.len())?;
-        for g in &r.shape.glyphs {
-            let glyph_box = book.glyph_box(r.shape.face, g.id);
-            let units = glyph_box.map(|b| Rect {
-                left: b.x_min.into(),
-                top: -i64::from(b.y_max),
-                right: b.x_max.into(),
-                bottom: -i64::from(b.y_min),
-            });
-            self.u64(u64::from(g.id));
+        book.with_glyph_box_cache(r.shape.face, |boxes| -> Result<()> {
+            for g in &r.shape.glyphs {
+                let glyph_box = boxes.get(g.id as usize).copied().flatten().flatten();
+                let units = glyph_box.map(|b| Rect {
+                    left: b.x_min.into(),
+                    top: -i64::from(b.y_max),
+                    right: b.x_max.into(),
+                    bottom: -i64::from(b.y_min),
+                });
+                self.u64(u64::from(g.id));
 
-            self.u32(g.start)?;
-            self.u32(g.end)?;
-            self.i64(g.x);
-            self.i64(g.y);
-            self.opt_rect(units);
-        }
+                self.u32(g.start)?;
+                self.u32(g.end)?;
+                self.i64(g.x);
+                self.i64(g.y);
+                self.opt_rect(units);
+            }
+            Ok(())
+        })?;
         self.bool(r.shape.small);
         self.bool(r.shape.small_caps);
         Ok(())

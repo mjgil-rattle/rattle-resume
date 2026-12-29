@@ -157,48 +157,42 @@ fn json_string(out: &mut Vec<u8>, value: &str) {
     out.push(b'"');
 }
 
-fn json_i64(out: &mut Vec<u8>, mut value: i64) {
-    if value == 0 {
-        out.push(b'0');
-        return;
-    }
-    if value < 0 {
-        out.push(b'-');
-        let mut buf = [0u8; 20];
-        let mut pos = buf.len();
-        let mut unsigned = value.unsigned_abs();
-        while unsigned > 0 {
-            pos -= 1;
-            buf[pos] = b'0' + (unsigned % 10) as u8;
-            unsigned /= 10;
-        }
-        out.extend_from_slice(&buf[pos..]);
+static DIGIT_PAIRS: &[u8; 200] = b"00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+fn json_u64(out: &mut Vec<u8>, value: u64) {
+    if value < 10 {
+        out.push(b'0' + value as u8);
         return;
     }
     let mut buf = [0u8; 20];
     let mut pos = buf.len();
-    while value > 0 {
+    let mut value = value;
+    while value >= 100 {
+        let rem = (value % 100) as usize * 2;
+        pos -= 2;
+        buf[pos] = DIGIT_PAIRS[rem];
+        buf[pos + 1] = DIGIT_PAIRS[rem + 1];
+        value /= 100;
+    }
+    if value < 10 {
         pos -= 1;
-        buf[pos] = b'0' + (value % 10) as u8;
-        value /= 10;
+        buf[pos] = b'0' + value as u8;
+    } else {
+        let rem = value as usize * 2;
+        pos -= 2;
+        buf[pos] = DIGIT_PAIRS[rem];
+        buf[pos + 1] = DIGIT_PAIRS[rem + 1];
     }
     out.extend_from_slice(&buf[pos..]);
 }
 
-fn json_u64(out: &mut Vec<u8>, value: u64) {
-    let mut buf = [0u8; 20];
-    let mut pos = buf.len();
-    let mut value = value;
-    if value == 0 {
-        out.push(b'0');
-        return;
+fn json_i64(out: &mut Vec<u8>, value: i64) {
+    if value < 0 {
+        out.push(b'-');
+        json_u64(out, value.unsigned_abs());
+    } else {
+        json_u64(out, value as u64);
     }
-    while value > 0 {
-        pos -= 1;
-        buf[pos] = b'0' + (value % 10) as u8;
-        value /= 10;
-    }
-    out.extend_from_slice(&buf[pos..]);
 }
 
 fn json_rect(out: &mut Vec<u8>, rect: &Rect) {

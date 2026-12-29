@@ -136,6 +136,14 @@ impl FontBook {
             .flatten()
             .flatten()
     }
+    /// Borrow the prepared per-face glyph box cache once for a glyph run.
+    pub fn with_glyph_box_cache<R>(
+        &self,
+        face: Face,
+        f: impl FnOnce(&[Option<Option<ttf_parser::Rect>>]) -> R,
+    ) -> R {
+        f(&self.box_cache[face.index()].borrow())
+    }
     pub fn shape(
         &self,
         text: &str,
