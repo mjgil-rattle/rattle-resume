@@ -1,6 +1,8 @@
 //! PDF replay of the accepted glyph positions and document structure.
+mod extract;
 mod stream;
-pub use stream::{audit_geometry, audit_pdf_bytes};
+pub use extract::extract_pdf_bytes;
+pub use stream::{audit_geometry, audit_pdf_bytes, audit_pdf_bytes_with_text};
 
 use anyhow::{ensure, Context, Result};
 use krilla::tagging::{

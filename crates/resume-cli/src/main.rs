@@ -64,7 +64,6 @@ fn export(args: &[String]) -> Result<()> {
         let pdf = resume_pdf::emit(&accepted, &book)?;
         artifacts.insert("resume.pdf".into(), digest(&pdf));
         std::fs::write(staging.join("resume.pdf"), &pdf)?;
-        let pending_audit = audit::start_pdftotext(&staging.join("resume.pdf"))?;
         artifacts.insert(
             "document.json".into(),
             bundle::write_json(&staging, "document.json", accepted.document())?,
@@ -113,8 +112,7 @@ fn export(args: &[String]) -> Result<()> {
         let cargo_lock = include_bytes!("../../../Cargo.lock");
         std::fs::write(staging.join("Cargo.lock"), cargo_lock)?;
         artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
-        let audit = audit::finish_pdf_text(
-            pending_audit,
+        let audit = audit::audit_pdf(
             &pdf,
             accepted.document(),
             accepted.profile(),
@@ -202,7 +200,7 @@ fn verify(args: &[String]) -> Result<()> {
             replay == pdf_bytes,
             "PDF bytes differ from deterministic accepted-plan replay"
         );
-        audit::audit_pdf(&dir.join("resume.pdf"), &pdf_bytes, &doc, &p, &plan)?;
+        audit::audit_pdf(&pdf_bytes, &doc, &p, &plan)?;
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&temporary);
@@ -303,7 +301,7 @@ fn main() {
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume profile\n\n\
-                 Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
+                 Export requires a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
             );
             Ok(())

@@ -1,9 +1,5 @@
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, Result};
 use resume_model::*;
-use std::{
-    path::Path,
-    process::{Child, Command, Stdio},
-};
 
 fn push_normalized(out: &mut String, value: &str) {
     for word in value.split_whitespace() {
@@ -45,45 +41,17 @@ pub fn expected_text(doc: &Document, p: &Profile, plan: &Plan) -> String {
     expected
 }
 
-/// A Poppler `pdftotext` process started in parallel with in-process audit work.
-pub struct PendingPdfText {
-    child: Child,
-}
-
-/// Start the only external Poppler process so the caller can overlap other work
-/// with its extraction.
-pub fn start_pdftotext(path: &Path) -> Result<PendingPdfText> {
-    let child = Command::new("pdftotext")
-        .arg("-raw")
-        .arg(path)
-        .arg("-")
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("pdftotext is required (install poppler-utils)")?;
-    Ok(PendingPdfText { child })
-}
-
-/// Finish the in-process structure/font/geometry audit and compare the
-/// independent Poppler extraction against the expected reading order.
-pub fn finish_pdf_text(
-    pending: PendingPdfText,
+/// Audit the PDF bytes in-process: structure/font/geometry checks plus
+/// Poppler-`-raw`-compatible searchable-text extraction and comparison against
+/// the semantic reading order.
+pub fn audit_pdf(
     bytes: &[u8],
     doc: &Document,
     p: &Profile,
     plan: &Plan,
 ) -> Result<String> {
-    let checked = resume_pdf::audit_pdf_bytes(bytes, plan);
-    let out = pending
-        .child
-        .wait_with_output()
-        .context("wait for pdftotext")?;
-    let (cluster_count, links) = checked?;
-    ensure!(
-        out.status.success(),
-        "pdftotext: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let extracted = String::from_utf8(out.stdout)?;
+    let (extracted, cluster_count, links) =
+        resume_pdf::audit_pdf_bytes_with_text(bytes, plan)?;
     let mut actual = String::new();
     push_normalized(&mut actual, &extracted);
     let expected = expected_text(doc, p, plan);
@@ -96,15 +64,4 @@ pub fn finish_pdf_text(
         bail!("PDF extraction differs from semantic reading order at character {at}; expected {:?}, got {:?}",expected.chars().skip(at.saturating_sub(20)).take(80).collect::<String>(),actual.chars().skip(at.saturating_sub(20)).take(80).collect::<String>());
     }
     Ok(format!("pages={}; searchable text and reading order matched; fonts embedded with Unicode maps; links={links}; absolute cluster origins checked={cluster_count}\n", plan.pages))
-}
-
-pub fn audit_pdf(
-    path: &Path,
-    bytes: &[u8],
-    doc: &Document,
-    p: &Profile,
-    plan: &Plan,
-) -> Result<String> {
-    let pending = start_pdftotext(path)?;
-    finish_pdf_text(pending, bytes, doc, p, plan)
 }
