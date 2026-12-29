@@ -28,12 +28,16 @@ fn fragments(
     right: i64,
     size: i64,
 ) -> Result<Vec<(usize, usize, Vec<Run>)>> {
-    let body = text(&b.spans);
+    let body = joined_text(&b.spans);
     let make = |start, end| book.runs_range(&b.spans, start, end, size, x, 0);
     if b.required_breaks.is_empty() && b.min_lines <= 1 {
-        let runs = make(0, body.len())?;
-        if fits(&runs, p.margin, right) {
-            return Ok(vec![(0, body.len(), runs)]);
+        let (single_fits, _) =
+            book.measure_range(&b.spans, 0, body.len(), size, x, p.margin, right)?;
+        if single_fits {
+            let runs = make(0, body.len())?;
+            if fits(&runs, p.margin, right) {
+                return Ok(vec![(0, body.len(), runs)]);
+            }
         }
     }
     ensure!(
