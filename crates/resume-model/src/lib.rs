@@ -2,7 +2,7 @@
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 
 pub const GRID: i64 = 4096;
 pub const SCHEMA: u32 = 1;
@@ -64,8 +64,22 @@ impl Span {
         }
     }
 }
+pub fn joined_text(spans: &[Span]) -> Cow<'_, str> {
+    let mut nonempty = spans.iter().filter(|s| !s.text.is_empty());
+    let Some(first) = nonempty.next() else {
+        return Cow::Borrowed("");
+    };
+    if nonempty.next().is_none() {
+        return Cow::Borrowed(&first.text);
+    }
+    let mut out = String::with_capacity(spans.iter().map(|s| s.text.len()).sum());
+    for span in spans {
+        out.push_str(&span.text);
+    }
+    Cow::Owned(out)
+}
 pub fn text(spans: &[Span]) -> String {
-    spans.iter().map(|s| s.text.as_str()).collect()
+    joined_text(spans).into_owned()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,11 +233,11 @@ impl Document {
                 "{}: empty right field",
                 b.id
             );
-            ensure!(!text(&b.spans).trim().is_empty(), "{}: empty content", b.id);
+            let body = joined_text(&b.spans);
+            ensure!(!body.trim().is_empty(), "{}: empty content", b.id);
             for spans in [&b.spans, &b.right, &b.label] {
                 validate_spans(spans)?;
             }
-            let body = text(&b.spans);
             ensure!(
                 body.len() <= 16000
                     && !body.starts_with(' ')
@@ -269,19 +283,25 @@ impl Document {
 }
 fn validate_spans(spans: &[Span]) -> Result<()> {
     for s in spans {
-        for c in s.text.chars() {
-            if !((' '..='~').contains(&c)
-                || ('\u{00a0}'..='\u{024f}').contains(&c)
-                || ('\u{0300}'..='\u{036f}').contains(&c)
-                || "–—‘’“”".contains(c))
-            {
-                bail!("unsupported character U+{:04X}", c as u32);
+        if s.text.is_ascii() {
+            if let Some(byte) = s.text.bytes().find(|&b| !(b' '..=b'~').contains(&b)) {
+                bail!("unsupported character U+{byte:04X}");
             }
-            ensure!(c != '\u{00ad}', "invisible soft hyphen is unsupported");
-            ensure!(
-                !c.is_whitespace() || c == ' ',
-                "only ordinary spaces are supported"
-            );
+        } else {
+            for c in s.text.chars() {
+                if !((' '..='~').contains(&c)
+                    || ('\u{00a0}'..='\u{024f}').contains(&c)
+                    || ('\u{0300}'..='\u{036f}').contains(&c)
+                    || "–—‘’“”".contains(c))
+                {
+                    bail!("unsupported character U+{:04X}", c as u32);
+                }
+                ensure!(c != '\u{00ad}', "invisible soft hyphen is unsupported");
+                ensure!(
+                    !c.is_whitespace() || c == ' ',
+                    "only ordinary spaces are supported"
+                );
+            }
         }
         if let Some(url) = &s.link {
             ensure!(

@@ -28,8 +28,8 @@ fn fragments(
     right: i64,
     size: i64,
 ) -> Result<Vec<(usize, usize, Vec<Run>)>> {
-    let body = text(&b.spans);
-    let make = |start, end| book.runs(&slice_spans(&b.spans, start, end), size, x, 0);
+    let body = joined_text(&b.spans);
+    let make = |start, end| book.runs_range(&b.spans, start, end, size, x, 0);
     if b.required_breaks.is_empty() && b.min_lines <= 1 {
         let runs = make(0, body.len())?;
         if fits(&runs, p.margin, right) {
@@ -41,7 +41,7 @@ fn fragments(
         "{}: single-line row does not fit its allocated width",
         b.id
     );
-    // Bounded exhaustive split search for the résumé's one/two-line bullet grammar.
+    // Bounded split search for the résumé's one/two-line bullet grammar.
     if b.max_lines <= 2 {
         let candidates: Vec<usize> = if b.required_breaks.is_empty() {
             body.match_indices(' ').map(|(i, _)| i).collect()
@@ -49,13 +49,160 @@ fn fragments(
             b.required_breaks.clone()
         };
         let mut best = None;
-        for at in candidates {
-            if b.required_breaks.len() > 1 {
-                break;
+        if b.required_breaks.is_empty() && !candidates.is_empty() {
+            // Prefix/suffix fits are monotone as the break moves right, and the
+            // balance cost is V-shaped between them. Probe only the feasible
+            // boundaries and the crossing point instead of every split.
+            struct Half {
+                fits: bool,
+                width: i64,
             }
-            let first = make(0, at)?;
-            let second = make(at + 1, body.len())?;
-            if fits(&first, p.margin, right) && fits(&second, p.margin, right) {
+            fn probe(
+                cache: &mut [Option<Half>],
+                idx: usize,
+                spans: &[Span],
+                start: usize,
+                end: usize,
+                book: &FontBook,
+                size: i64,
+                x: i64,
+                left: i64,
+                right: i64,
+            ) -> Result<()> {
+                if cache[idx].is_none() {
+                    let (fits, width) =
+                        book.measure_range(spans, start, end, size, x, left, right)?;
+                    cache[idx] = Some(Half { fits, width });
+                }
+                Ok(())
+            }
+            let n = candidates.len();
+            let mut first_cache: Vec<Option<Half>> = (0..n).map(|_| None).collect();
+            let mut second_cache: Vec<Option<Half>> = (0..n).map(|_| None).collect();
+            let mut lo = 0;
+            let mut hi = n;
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                let at = candidates[mid];
+                probe(
+                    &mut first_cache,
+                    mid,
+                    &b.spans,
+                    0,
+                    at,
+                    book,
+                    size,
+                    x,
+                    p.margin,
+                    right,
+                )?;
+                if first_cache[mid].as_ref().unwrap().fits {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            let upper = lo;
+            lo = 0;
+            hi = n;
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                let at = candidates[mid];
+                probe(
+                    &mut second_cache,
+                    mid,
+                    &b.spans,
+                    at + 1,
+                    body.len(),
+                    book,
+                    size,
+                    x,
+                    p.margin,
+                    right,
+                )?;
+                if second_cache[mid].as_ref().unwrap().fits {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            let lower = lo;
+            if lower < upper {
+                let mut lo = lower;
+                let mut hi = upper;
+                while lo < hi {
+                    let mid = (lo + hi) / 2;
+                    let at = candidates[mid];
+                    probe(
+                        &mut first_cache,
+                        mid,
+                        &b.spans,
+                        0,
+                        at,
+                        book,
+                        size,
+                        x,
+                        p.margin,
+                        right,
+                    )?;
+                    probe(
+                        &mut second_cache,
+                        mid,
+                        &b.spans,
+                        at + 1,
+                        body.len(),
+                        book,
+                        size,
+                        x,
+                        p.margin,
+                        right,
+                    )?;
+                    if first_cache[mid].as_ref().unwrap().width
+                        >= second_cache[mid].as_ref().unwrap().width
+                    {
+                        hi = mid;
+                    } else {
+                        lo = mid + 1;
+                    }
+                }
+                let cross = lo;
+                let mut indices = Vec::with_capacity(2);
+                if cross > lower {
+                    indices.push(cross - 1);
+                }
+                if cross < upper {
+                    indices.push(cross);
+                }
+                for idx in indices {
+                    let at = candidates[idx];
+                    let first = make(0, at)?;
+                    if !fits(&first, p.margin, right) {
+                        continue;
+                    }
+                    let second = make(at + 1, body.len())?;
+                    if !fits(&second, p.margin, right) {
+                        continue;
+                    }
+                    let cost = (width(&first) - width(&second)).abs();
+                    if best.as_ref().is_none_or(|(c, _)| cost < *c) {
+                        best = Some((cost, vec![(0, at, first), (at + 1, body.len(), second)]));
+                    }
+                }
+            }
+        }
+        if best.is_none() {
+            for at in candidates {
+                if b.required_breaks.len() > 1 {
+                    break;
+                }
+                let first = make(0, at)?;
+                if !fits(&first, p.margin, right) {
+                    continue;
+                }
+                let second = make(at + 1, body.len())?;
+                if !fits(&second, p.margin, right) {
+                    continue;
+                }
                 let cost = (width(&first) - width(&second)).abs();
                 if best.as_ref().is_none_or(|(c, _)| cost < *c) {
                     best = Some((cost, vec![(0, at, first), (at + 1, body.len(), second)]));
@@ -115,6 +262,15 @@ fn fragments(
     )
 }
 
+fn ink_extent(runs: &[Run]) -> Option<Rect> {
+    runs.iter().flat_map(run_bounds).reduce(|a, b| Rect {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    })
+}
+
 fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
     let left = p.margin;
     let right = p.width - p.margin;
@@ -147,12 +303,13 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         };
     let prefix = book.runs(&b.label, size, text_x, baseline)?;
     let x = text_x + width(&prefix) + if prefix.is_empty() { 0 } else { p.label_gap };
+    let body_len: usize = b.spans.iter().map(|s| s.text.len()).sum();
     let mut lines = if b.kind == Kind::Row || b.kind == Kind::Compact || b.kind == Kind::Section {
         let runs = book.runs(&b.spans, size, x, baseline)?;
         ensure!(fits(&runs,p.margin,right), "{}: single-line row does not fit: origin {:.3}, advance end {:.3}, ink [{:.3}, {:.3}], allowed right {:.3} pt",b.id,x as f64/GRID as f64,(x+width(&runs)) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.left).min().unwrap_or(x) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.right).max().unwrap_or(x) as f64/GRID as f64,right as f64/GRID as f64);
         vec![Line {
             start: 0,
-            end: text(&b.spans).len(),
+            end: body_len,
             origin_x: x,
             baseline,
             runs,
@@ -181,18 +338,17 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         "{}: line count violates policy",
         b.id
     );
+    let line_ink: Vec<Option<Rect>> = lines.iter().map(|line| ink_extent(&line.runs)).collect();
     let mut right_runs = book.runs(&b.right, size, 0, baseline)?;
-    let right_extent = right_runs
-        .iter()
-        .flat_map(run_bounds)
-        .map(|b| b.right)
-        .max()
+    let right_extent = ink_extent(&right_runs)
+        .map(|ink| ink.right)
         .unwrap_or(0)
         .max(width(&right_runs));
     let right_x = right - p.right_inset - right_extent - 2;
     for r in &mut right_runs {
         r.x += right_x;
     }
+    let right_ink = ink_extent(&right_runs);
     if !right_runs.is_empty() {
         let left_edge = lines[0]
             .runs
@@ -200,18 +356,9 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
             .map(|r| r.x + r.shape.advance)
             .max()
             .unwrap_or(x);
-        let ink_edge = lines[0]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.right)
-            .max()
-            .unwrap_or(left_edge);
-        let right_edge = right_runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.left)
-            .min()
+        let ink_edge = line_ink[0].map(|ink| ink.right).unwrap_or(left_edge);
+        let right_edge = right_ink
+            .map(|ink| ink.left)
             .unwrap_or(right_x)
             .min(right_x);
         ensure!(
@@ -221,20 +368,12 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         );
         ensure!(left_edge.max(ink_edge)+p.row_gap<=right_edge,"{}: left/right row gap is smaller than {:.2} pt (left edge {:.2}, right field {:.2}, usable right {:.2})",b.id,p.row_gap as f64/GRID as f64,left_edge.max(ink_edge) as f64/GRID as f64,right_edge as f64/GRID as f64,right as f64/GRID as f64);
     }
-    for pair in lines.windows(2) {
-        let bottom = pair[0]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.bottom)
-            .max()
+    for (index, pair) in lines.windows(2).enumerate() {
+        let bottom = line_ink[index]
+            .map(|ink| ink.bottom)
             .unwrap_or(pair[0].baseline);
-        let top = pair[1]
-            .runs
-            .iter()
-            .flat_map(run_bounds)
-            .map(|b| b.top)
-            .min()
+        let top = line_ink[index + 1]
+            .map(|ink| ink.top)
             .unwrap_or(pair[1].baseline);
         ensure!(
             bottom <= top,
@@ -280,14 +419,15 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         right,
         bottom,
     };
-    for r in lines
+    let prefix_ink = ink_extent(&prefix);
+    for ink in line_ink
         .iter()
-        .flat_map(|l| &l.runs)
-        .chain(&prefix)
-        .chain(&right_runs)
+        .flatten()
+        .chain(prefix_ink.iter())
+        .chain(right_ink.iter())
     {
         ensure!(
-            run_bounds(r).all(|v| region.contains(v)),
+            region.contains(*ink),
             "{}: glyph ink exceeds line/block bounds",
             b.id
         );

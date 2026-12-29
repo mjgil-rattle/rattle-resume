@@ -1,8 +1,10 @@
 //! PDF replay of the accepted glyph positions and document structure.
+mod extract;
 mod rattle_input;
 mod stream;
+pub use extract::extract_pdf_bytes;
 pub use rattle_input::{encode_rattle_pdf, run_rattle_pdf_emitter};
-pub use stream::{audit_geometry, audit_pdf_bytes};
+pub use stream::{audit_geometry, audit_pdf_bytes, audit_pdf_bytes_with_text};
 
 use anyhow::{ensure, Context, Result};
 use krilla::tagging::{
@@ -281,12 +283,16 @@ fn emit_with(
     let p = accepted.profile();
     let plan = accepted.plan();
     ensure!(
-        book.hashes() == plan.fonts,
+        plan.fonts.len() == 3
+            && [Face::Regular, Face::Bold, Face::Italic]
+                .into_iter()
+                .enumerate()
+                .all(|(i, face)| plan.fonts[i] == book.hash(face)),
         "font bundle changed after proof"
     );
     let fonts = [Face::Regular, Face::Bold, Face::Italic]
         .into_iter()
-        .map(|face| Font::new(book.data_arc(face).into(), 0).context("PDF font parsing"))
+        .map(|face| Font::new(book.data(face).into(), 0).context("PDF font parsing"))
         .collect::<Result<Vec<_>>>()?;
     let mut document = Pdf::new_with(SerializeSettings {
         enable_tagging: true,

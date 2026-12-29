@@ -880,6 +880,34 @@ fn export_rattle_and_verify_do_not_require_poppler() {
     assert_ok(&output, "export-rattle");
     let output = run_with_checker(&["check", "--input", rr1.to_str().unwrap()], &checker);
     assert_ok(&output, "check");
+    // Full export and verify must also work without any external PDF tool on
+    // PATH: the text audit is in-process.
+    let bundle = temp.join("bundle");
+    let output = Command::new(bin())
+        .env("PATH", "/nonexistent")
+        .args([
+            "export",
+            "--input",
+            input.to_str().unwrap(),
+            "--out",
+            bundle.to_str().unwrap(),
+            "--rattle-checker",
+            checker.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_ok(&output, "export without poppler");
+    let output = Command::new(bin())
+        .env("PATH", "/nonexistent")
+        .args([
+            "verify",
+            bundle.to_str().unwrap(),
+            "--rattle-checker",
+            checker.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_ok(&output, "verify without poppler");
     let _ = std::fs::remove_dir_all(temp);
 }
 

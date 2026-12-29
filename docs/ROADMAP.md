@@ -31,7 +31,7 @@ ordinary users.
    order audit as an explicit `--ats` check with a structured report (text
    order, embedded fonts, links, heading structure, contact detection,
    parsing warnings). OpenResume and Reactive Resume both offer ATS checkers;
-   this is a natural, low-risk extension of the Poppler audit.
+   this is a natural, low-risk extension of the PDF text audit.
 3. **YAML authoring front end.** RenderCV, YAMLResume, and imprecv all accept
    YAML as the primary source format. Add a YAML-to-JSON schema-validated
    front end (with JSON Schema and editor autocomplete) while keeping JSON as

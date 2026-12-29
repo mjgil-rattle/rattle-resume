@@ -21,8 +21,8 @@ A proof-checked résumé layout checker and a deterministic PDF résumé generat
 - **A Rust generator** (`crates/`) that reads a typed JSON document, shapes text
   with HarfRust, plans lines, pages and links, emits a tagged PDF with Krilla,
   encodes the layout as an `RR1` evidence file, runs the Rattle checker, and
-  verifies every artifact in the resulting bundle with SHA-256 digests and a
-  Poppler audit.
+  verifies every artifact in the resulting bundle with SHA-256 digests and an
+  in-process PDF text audit.
 
 All sample documents, links, and rendered PDFs in this repository are
 **fictional**, generated from dummy data (`Jane Doe`, `example.com`,
@@ -42,8 +42,9 @@ included.
   maps, internal and external links, and byte-identical replay.
 - A machine-checkable `RR1` evidence format and a proved `resume_rattle_check`
   executable whose consistency is enforced by the bundle manifest.
-- An independent Poppler `pdftotext` audit plus in-process structure, font,
-  and glyph-origin geometry checks of the emitted PDF operators.
+- An in-process, Poppler-`-raw`-compatible text extraction audit plus
+  structure, font, and glyph-origin geometry checks of the emitted PDF
+  operators, with no external PDF tool required at runtime.
 - Examples: a one-page résumé and a multi-page CV, each with source JSON and a
   rendered PDF.
 
@@ -67,8 +68,6 @@ included.
 ## Prerequisites
 
 - Rust 1.94.1 (`rust-toolchain.toml` pins the toolchain).
-- Poppler `pdftotext` for the PDF audit
-  (for example `apt-get install poppler-utils` or `brew install poppler`).
 - A proved `resume_rattle_check` executable:
   - use `prebuilt/resume_rattle_check-linux-x86_64` on x86-64 Linux, or
   - on arm64 Linux install `qemu-user` so `qemu-x86_64` can run the same
@@ -85,7 +84,7 @@ cargo build --release --locked
 ./target/release/rattle-resume export-rattle \
   --input examples/resume.json --out resume.rr1
 
-# Layout + Krilla PDF only (no checker, Poppler audit or manifest)
+# Layout + Krilla PDF only (no checker, text audit or manifest)
 ./target/release/rattle-resume export-pdf \
   --input examples/resume.json --out resume.pdf
 
@@ -138,8 +137,8 @@ specified geometry, coverage, profile, block, header, page-group, and sequence
 predicates.
 
 The trust boundary still includes the Rattle compiler/checker, the Rust
-generator, font parsing, HarfRust shaping, Krilla PDF serialization, Poppler,
-and the operating system. The PDF output is audited for searchable text,
+generator, font parsing, HarfRust shaping, Krilla PDF serialization, the
+in-process PDF auditor, and the operating system. The PDF output is audited for searchable text,
 reading order, embedded fonts with Unicode maps, links, page count, and cluster
 origins, but it is not a formal proof of PDF byte semantics, visual fidelity,
 or font shaping. A rejected layout is never silently repaired by shrinking text
@@ -151,23 +150,23 @@ The `export-pdf` path emits batched Krilla text runs directly with Krilla
 content-stream compression; the legacy lopdf compaction path is kept only for
 verifying historical bundles.
 
-Same-host GitHub Actions native x86-64 benchmark (run `52401747917`, commit
-`818f985`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
+Same-host GitHub Actions native x86-64 benchmark (run `52445576107`, commit
+`1cadecc`, 4 vCPU, Rust 1.94.1, Typst 0.15.1, 15-run medians; 1-page résumé /
 2-page CV):
 
-- Proved checker: **1.2 ms / 2.4 ms** direct; `check` CLI **2.0 / 3.4 ms**.
-- Layout + `RR1` only (`export-rattle`): **10.6 ms / 15.4 ms**.
-- Layout + Krilla PDF only (`export-pdf`): **14.1 ms / 19.8 ms**, peak RSS
-  13.7 / 15.7 MB.
-- Full proof bundle (`export`): **28.8 ms / 39.8 ms**.
+- Proved checker: **1.3 ms / 2.5 ms** direct; `check` CLI **2.4 / 3.6 ms**.
+- Layout + `RR1` only (`export-rattle`): **4.4 ms / 6.9 ms**.
+- Layout + Krilla PDF only (`export-pdf`): **7.6 ms / 11.0 ms**, peak RSS
+  9.7 / 10.9 MB.
+- Full proof bundle (`export`): **20.2 ms / 26.2 ms**.
 - Typst 0.15.1 compile to PDF (same content, fonts and page counts):
-  **41.1 ms / 49.1 ms**, peak RSS 32.1 / 33.5 MB.
+  **47.2 ms / 58.6 ms**, peak RSS 27.5 / 28.9 MB.
 
-PDF-to-PDF, Rattle is **2.9× faster on the one-page résumé and 2.5× faster on
+PDF-to-PDF, Rattle is **6.2× faster on the one-page résumé and 5.3× faster on
 the two-page CV** on the same runner. The Rattle PDFs are slightly larger than
 Typst's (51,985 vs 50,559 bytes and 73,032 vs 69,043 bytes) because the fast
 encoder no longer repacks objects through lopdf. The one-time checker proof
-took **29.1 s** natively on the x86-64 CI runner (11 steps, 88.3 s CPU, 1.17 GB
+took **30.9 s** natively on the x86-64 CI runner (11 steps, 93.4 s CPU, 1.18 GB
 peak RSS) versus 10,337 s under emulation on a 4-vCPU aarch64 host; the proof
 record and checksums are in `docs/proof-verdict/`. Full methodology and caveats
 are in [docs/BLOG.md](docs/BLOG.md) and [docs/TIMINGS.md](docs/TIMINGS.md).
@@ -182,8 +181,9 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the feature-gap review against compar
 cargo test --release --locked
 ```
 
-Tests that render or audit PDFs run fully when Poppler is installed and skip
-with a notice when it is not. `docs/VERIFICATION.md` records the proof verdict,
+Tests that compare against Poppler's independent `pdftotext` output run when
+Poppler is installed and skip with a notice when it is not; the runtime
+extractor and all export/verify paths do not require Poppler. `docs/VERIFICATION.md` records the proof verdict,
 the prebuilt checker checksum, and the verification commands used for this
 snapshot. `docs/TIMINGS.md` records native x86-64 build, test, checker, and CLI
 timings (no qemu), and `scripts/bench.py` reproduces the local measurements.

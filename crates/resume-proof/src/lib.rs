@@ -1,7 +1,7 @@
 //! Layout evidence validation and the proved Rattle checker gate.
 mod rattle;
 use anyhow::{ensure, Context, Result};
-pub use rattle::{encode_rattle, run_rattle_check, RattleChecker};
+pub use rattle::{encode_rattle, run_rattle_check, PendingCheck, RattleChecker};
 use resume_fonts::FontBook;
 use resume_layout::slice_spans;
 use resume_model::*;
@@ -172,6 +172,18 @@ pub fn accepted_from_layout(
     report: String,
 ) -> AcceptedPlan {
     AcceptedPlan::new(doc.clone(), p.clone(), plan.clone(), report)
+}
+
+/// Wrap a freshly laid-out plan by taking ownership of it, avoiding a full
+/// document/plan clone on fresh export paths.
+#[doc(hidden)]
+pub fn accepted_from_layout_owned(
+    doc: Document,
+    p: Profile,
+    plan: Plan,
+    report: String,
+) -> AcceptedPlan {
+    AcceptedPlan::new(doc, p, plan, report)
 }
 
 /// Validate the evidence chain for `plan` without running the external checker.

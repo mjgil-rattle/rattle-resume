@@ -367,6 +367,17 @@ pub fn audit_pdf_bytes(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
     audit_geometry_doc(&pdf, plan)
 }
 
+/// Check structure, fonts, geometry, and links, and extract searchable text in
+/// the same PDF parse. The returned text follows Poppler `pdftotext -raw`
+/// ordering and geometric word-gap semantics.
+pub fn audit_pdf_bytes_with_text(bytes: &[u8], plan: &Plan) -> Result<(String, usize, usize)> {
+    let pdf = Document::load_mem(bytes)?;
+    audit_structure(&pdf, plan)?;
+    let (cluster_count, links) = audit_geometry_doc(&pdf, plan)?;
+    let text = crate::extract::extract_pdf_text(&pdf)?;
+    Ok((text, cluster_count, links))
+}
+
 /// Check serialized cluster origins and link destinations against the accepted plan.
 pub fn audit_geometry(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {
     let pdf = Document::load_mem(bytes)?;

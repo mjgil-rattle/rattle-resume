@@ -63,20 +63,38 @@ fn export(args: &[String]) -> Result<()> {
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
-    let result = (|| -> Result<()> {
-        let accepted = checker.certify_fresh(&doc, &p, &book, &plan, &staging)?;
+    let result = (|| -> Result<usize> {
+        let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
+        let pending_check = checker.start_check(
+            accepted.document(),
+            accepted.profile(),
+            &book,
+            accepted.plan(),
+            &staging,
+        )?;
         let mut artifacts = BTreeMap::new();
+        let pdf = match &pdf_emitter {
+            Some(path) => resume_pdf::run_rattle_pdf_emitter(
+                path,
+                accepted.plan(),
+                accepted.profile(),
+                &book,
+            )?,
+            None => resume_pdf::emit(&accepted, &book)?,
+        };
+        artifacts.insert("resume.pdf".into(), digest(&pdf));
+        std::fs::write(staging.join("resume.pdf"), &pdf)?;
         artifacts.insert(
             "document.json".into(),
-            bundle::write_json(&staging, "document.json", &doc)?,
+            bundle::write_json(&staging, "document.json", accepted.document())?,
         );
         artifacts.insert(
             "profile.json".into(),
-            bundle::write_json(&staging, "profile.json", &p)?,
+            bundle::write_json(&staging, "profile.json", accepted.profile())?,
         );
         artifacts.insert(
             "plan.json".into(),
-            bundle::write_json(&staging, "plan.json", &plan)?,
+            bundle::write_plan_json(&staging, "plan.json", accepted.plan())?,
         );
         std::fs::create_dir(staging.join("fonts"))?;
         let font_hashes = book.hashes();
@@ -114,29 +132,23 @@ fn export(args: &[String]) -> Result<()> {
         let cargo_lock = include_bytes!("../../../Cargo.lock");
         std::fs::write(staging.join("Cargo.lock"), cargo_lock)?;
         artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
-        let pdf = match &pdf_emitter {
-            Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
-            None => resume_pdf::emit(&accepted, &book)?,
-        };
-        artifacts.insert("resume.pdf".into(), digest(&pdf));
-        std::fs::write(staging.join("resume.pdf"), pdf)?;
-        let audit = audit::audit_pdf(&staging.join("resume.pdf"), &doc, &p, &plan)?;
+        let audit = audit::audit_pdf(
+            &pdf,
+            accepted.document(),
+            accepted.profile(),
+            accepted.plan(),
+        )?;
         artifacts.insert("pdf-audit.txt".into(), digest(audit.as_bytes()));
         std::fs::write(staging.join("pdf-audit.txt"), audit)?;
-        artifacts.insert(
-            "layout.rr1".into(),
-            accepted
-                .rr1_digest()
-                .context("missing RR1 digest from certification")?
-                .to_owned(),
-        );
-        artifacts.insert("proof.log".into(), digest(accepted.report().as_bytes()));
+        let (rr1_digest, report) = pending_check.finish()?;
+        artifacts.insert("layout.rr1".into(), rr1_digest);
+        artifacts.insert("proof.log".into(), digest(report.as_bytes()));
         bundle::write_json(
             &staging,
             "manifest.json",
             &bundle::manifest_from_digests(
                 artifacts,
-                &plan,
+                accepted.plan(),
                 checker.digest(),
                 pdf_emitter_digest.as_deref(),
             )?,
@@ -145,16 +157,17 @@ fn export(args: &[String]) -> Result<()> {
             !out.exists(),
             "output appeared during export; bundle not replaced"
         );
+        let pages = accepted.plan().pages;
         std::fs::rename(&staging, &out)?;
-        Ok(())
+        Ok(pages)
     })();
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&staging);
     }
-    result?;
+    let pages = result?;
     println!(
         "Exported {} verified page(s): {}",
-        plan.pages,
+        pages,
         out.join("resume.pdf").display()
     );
     Ok(())
@@ -228,11 +241,12 @@ fn verify(args: &[String]) -> Result<()> {
                 bundle::PdfEncoding::Fast => resume_pdf::emit(&accepted, &book)?,
             },
         };
+        let pdf_bytes = std::fs::read(dir.join("resume.pdf"))?;
         ensure!(
-            replay == std::fs::read(dir.join("resume.pdf"))?,
+            replay == pdf_bytes,
             "PDF bytes differ from deterministic accepted-plan replay"
         );
-        audit::audit_pdf(&dir.join("resume.pdf"), &doc, &p, &plan)?;
+        audit::audit_pdf(&pdf_bytes, &doc, &p, &plan)?;
         Ok(())
     })();
     let _ = std::fs::remove_dir_all(&temporary);
@@ -286,18 +300,19 @@ fn export_pdf(args: &[String]) -> Result<()> {
     ensure!(options.is_empty(), "unknown export-pdf options");
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
+    let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
+    let pages = accepted.plan().pages;
     let bytes = match &pdf_emitter {
-        Some(path) => resume_pdf::run_rattle_pdf_emitter(path, &plan, &p, &book)?,
-        None => {
-            let accepted = resume_proof::accepted_from_layout(&doc, &p, &plan, String::new());
-            resume_pdf::emit(&accepted, &book)?
+        Some(path) => {
+            resume_pdf::run_rattle_pdf_emitter(path, accepted.plan(), accepted.profile(), &book)?
         }
+        None => resume_pdf::emit(&accepted, &book)?,
     };
     std::fs::write(&out, &bytes)?;
     println!(
         "Exported PDF ({} bytes, {} page(s)): {}",
         bytes.len(),
-        plan.pages,
+        pages,
         out.display()
     );
     Ok(())
@@ -341,7 +356,7 @@ fn main() {
                  rattle-resume verify BUNDLE --rattle-checker PATH [--rattle-pdf-emitter PATH]\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume profile\n\n\
-                 Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
+                 Export requires a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
             );
             Ok(())

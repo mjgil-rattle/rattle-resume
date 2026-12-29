@@ -48,8 +48,11 @@ installed, exercising:
 - proved checker acceptance;
 - manifest artifact digest verification;
 - byte-identical PDF replay;
-- Poppler page count, tagged structure, searchable text/reading order, embedded
-  fonts with Unicode maps, links, and cluster-origin audit.
+- In-process searchable text/reading-order audit (Poppler `-raw` parity),
+  embedded fonts with Unicode maps, links, page count, and cluster-origin
+  audit; optional independent Poppler checks for page count, tagged structure,
+  fonts, and extracted text.
 
-Tests that require Poppler print a skip notice when its tools are absent; they
-run fully when `pdfinfo`, `pdftotext`, and `pdffonts` are available.
+Tests that compare against Poppler print a skip notice when its tools are
+absent; they run fully when `pdfinfo`, `pdftotext`, and `pdffonts` are
+available. Export and verify themselves do not require Poppler.

@@ -1,20 +1,22 @@
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, Result};
 use resume_model::*;
-use std::{
-    path::Path,
-    process::{Command, Stdio},
-};
 
-fn normalized(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+fn push_normalized(out: &mut String, value: &str) {
+    for word in value.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
 }
+
 pub fn expected_text(doc: &Document, p: &Profile, plan: &Plan) -> String {
-    let mut expected = vec![];
+    let mut expected = String::new();
     for page in 0..plan.pages {
         if page == 0 || p.repeat_header {
             for c in &doc.header {
                 for line in &c.lines {
-                    expected.push(text(line));
+                    push_normalized(&mut expected, &text(line));
                 }
             }
         }
@@ -24,38 +26,28 @@ pub fn expected_text(doc: &Document, p: &Profile, plan: &Plan) -> String {
             .zip(&plan.blocks)
             .filter(|(_, b)| b.page == page)
         {
-            let mut content = text(&spec.label) + &text(&spec.spans);
-            if !spec.right.is_empty() {
-                content.push(' ');
-                content.push_str(&text(&spec.right));
+            if spec.label.is_empty() {
+                push_normalized(&mut expected, &text(&spec.spans));
+            } else {
+                let mut content = text(&spec.label);
+                content.push_str(&text(&spec.spans));
+                push_normalized(&mut expected, &content);
             }
-            expected.push(content);
+            if !spec.right.is_empty() {
+                push_normalized(&mut expected, &text(&spec.right));
+            }
         }
     }
-    normalized(&expected.join("\n"))
+    expected
 }
-pub fn audit_pdf(path: &Path, doc: &Document, p: &Profile, plan: &Plan) -> Result<String> {
-    // Start the only external Poppler process first and do the in-process
-    // structure/font/geometry audit while it extracts text.
-    let child = Command::new("pdftotext")
-        .arg("-raw")
-        .arg(path)
-        .arg("-")
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("pdftotext is required (install poppler-utils)")?;
-    let checked = (|| -> Result<(usize, usize)> {
-        let bytes = std::fs::read(path)?;
-        resume_pdf::audit_pdf_bytes(&bytes, plan)
-    })();
-    let out = child.wait_with_output().context("wait for pdftotext")?;
-    let (cluster_count, links) = checked?;
-    ensure!(
-        out.status.success(),
-        "pdftotext: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let actual = normalized(&String::from_utf8(out.stdout)?);
+
+/// Audit the PDF bytes in-process: structure/font/geometry checks plus
+/// Poppler-`-raw`-compatible searchable-text extraction and comparison against
+/// the semantic reading order.
+pub fn audit_pdf(bytes: &[u8], doc: &Document, p: &Profile, plan: &Plan) -> Result<String> {
+    let (extracted, cluster_count, links) = resume_pdf::audit_pdf_bytes_with_text(bytes, plan)?;
+    let mut actual = String::new();
+    push_normalized(&mut actual, &extracted);
     let expected = expected_text(doc, p, plan);
     if actual != expected {
         let at = actual
