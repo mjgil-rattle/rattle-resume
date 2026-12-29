@@ -930,6 +930,12 @@ endcmap end end";
         assert_eq!(cv.matches('\x0c').count(), 2);
     }
 
+    fn normalize_page_marker(text: &str) -> String {
+        // Poppler releases differ on whether the final line break before a
+        // page's form feed is emitted ("\n\f" vs "\f").
+        text.replace("\n\u{c}", "\u{c}")
+    }
+
     #[test]
     fn matches_poppler_raw_when_poppler_is_installed() {
         if std::process::Command::new("pdftotext")
@@ -954,7 +960,11 @@ endcmap end end";
                 .unwrap();
             assert!(output.status.success());
             let poppler = String::from_utf8(output.stdout).unwrap();
-            assert_eq!(ours, poppler, "extraction parity differs for {path}");
+            assert_eq!(
+                normalize_page_marker(&ours),
+                normalize_page_marker(&poppler),
+                "extraction parity differs for {path}"
+            );
         }
     }
 }

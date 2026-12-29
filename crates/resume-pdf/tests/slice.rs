@@ -24,6 +24,12 @@ fn have_poppler() -> bool {
         && Command::new("pdfinfo").arg("-v").output().is_ok()
 }
 
+fn normalize_page_marker(text: &str) -> String {
+    // Poppler releases differ on whether the final line break before a page's
+    // form feed is emitted ("\n\f" vs "\f").
+    text.replace("\n\u{c}", "\u{c}")
+}
+
 fn accepted(
     doc: &Document,
     p: &Profile,
@@ -61,10 +67,16 @@ fn exported_pdf_is_searchable_and_has_the_checked_page_size() {
         extracted.contains("Efficient office café e\u{0301} links"),
         "{extracted:?}"
     );
-    assert_eq!(resume_pdf::extract_pdf_bytes(&pdf).unwrap(), extracted);
+    assert_eq!(
+        normalize_page_marker(&resume_pdf::extract_pdf_bytes(&pdf).unwrap()),
+        normalize_page_marker(&extracted)
+    );
     assert_eq!(resume_pdf::audit_geometry(&pdf, &plan).unwrap().1, 1);
     let legacy = resume_pdf::emit_legacy(&accepted, &book).unwrap();
-    assert_eq!(resume_pdf::extract_pdf_bytes(&legacy).unwrap(), extracted);
+    assert_eq!(
+        normalize_page_marker(&resume_pdf::extract_pdf_bytes(&legacy).unwrap()),
+        normalize_page_marker(&extracted)
+    );
     assert_eq!(resume_pdf::audit_geometry(&legacy, &plan).unwrap().1, 1);
     let info = Command::new("pdfinfo")
         .arg(dir.join("resume.pdf"))
@@ -112,7 +124,10 @@ fn multi_glyph_combining_cluster_extracts_source_once() {
         source
     );
     let bytes = std::fs::read(dir.join("resume.pdf")).unwrap();
-    assert_eq!(resume_pdf::extract_pdf_bytes(&bytes).unwrap(), extracted);
+    assert_eq!(
+        normalize_page_marker(&resume_pdf::extract_pdf_bytes(&bytes).unwrap()),
+        normalize_page_marker(&extracted)
+    );
     assert!(resume_pdf::audit_geometry(&bytes, &plan).is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -151,7 +166,10 @@ fn small_caps_export_retains_original_case_and_small_annotation_links() {
         extracted.split_whitespace().collect::<Vec<_>>().join(" "),
         "Open Source (Example)"
     );
-    assert_eq!(resume_pdf::extract_pdf_bytes(&pdf).unwrap(), extracted);
+    assert_eq!(
+        normalize_page_marker(&resume_pdf::extract_pdf_bytes(&pdf).unwrap()),
+        normalize_page_marker(&extracted)
+    );
     assert_eq!(resume_pdf::audit_geometry(&pdf, &plan).unwrap().1, 1);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -344,7 +362,10 @@ fn multi_page_example_renders_with_headers_on_each_page() {
         .output()
         .unwrap();
     let extracted = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(resume_pdf::extract_pdf_bytes(&bytes).unwrap(), extracted);
+    assert_eq!(
+        normalize_page_marker(&resume_pdf::extract_pdf_bytes(&bytes).unwrap()),
+        normalize_page_marker(&extracted)
+    );
     assert!(extracted.contains("Jane Doe"));
     assert!(extracted.contains("Acme Analytics"));
     assert!(extracted.contains("Selected Projects"));
@@ -399,7 +420,10 @@ fn styled_and_unicode_text_extracts_in_order() {
             .output()
             .unwrap();
         let extracted = String::from_utf8(out.stdout).unwrap();
-        assert_eq!(resume_pdf::extract_pdf_bytes(&bytes).unwrap(), extracted);
+        assert_eq!(
+            normalize_page_marker(&resume_pdf::extract_pdf_bytes(&bytes).unwrap()),
+            normalize_page_marker(&extracted)
+        );
         assert!(
             extracted.contains("Bold Italic Small Caps"),
             "{extracted:?}"
