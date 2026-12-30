@@ -111,3 +111,43 @@ Consequences of the recorded blockers:
   (classic 43, moderncv/sb2nov/engineering/deedy/modern-deedy/sidebar/compact
   42, academic 35). Run: `python3 scripts/theme_baseline.py` → `wrote
   docs/typst-parity/baselines.json with 9 rows`.
+
+## RTP-06 — `regionValid` and `regionLeafValid` predicates
+
+Design: predicates come from a shared IR and Z3 decides; the AnTT spec is
+generated from the same IR.
+
+- `proofs/ir/predicates.json`: the shared predicate IR (`ir_version 1`). One
+  entry per predicate: `fields` + `clauses`, each clause an SMT-LIB2-subset
+  expression. `regionValid` (containment / sibling-disjoint-unless-overlay /
+  columns-tile) and `regionLeafValid` (matches one leaf, well-formed).
+- `proofs/emit.py` reads the IR and emits both back-ends:
+  - `proofs/obligations/<name>.json` — `z3proof` obligation
+    (`declarations`, `assumptions`, `goal`, `logic`).
+  - `proofs/specs/<name>.antt` — AnTT `abbrev pub <name> : <fields> → Type 0`.
+  Run: `python3 proofs/emit.py` → `emitted obligations/regionValid.json and
+  specs/regionValid.antt; ...regionLeafValid...`.
+- `proofs/prove_all.py` proves every obligation with
+  `z3proof.solver.prove_obligation` and re-verifies the certificate with
+  `z3proof.certificate.verify_certificate` (different strategy + unsat-core
+  subset re-check). Command:
+  `PYTHONPATH=/home/m/workspaces/z3-proof-engine/.z3lib python3 proofs/prove_all.py`
+  → `regionLeafValid: verdict=unsat goal=proved core=['a0','a1','a2']
+  verify_valid=True`; `regionValid: verdict=unsat goal=proved
+  core=['a0','a1','a2','a3'] verify_valid=True`; `all 2 obligations proved and
+  verified`.
+- Certificates: `proofs/certificates/regionValid.json`,
+  `proofs/certificates/regionLeafValid.json` (with `unsat_core`,
+  `minimized_core`, `smt2_sha256`, `certificate`, `verify`).
+  `proofs/manifest.json` records the obligation + certificate SHA-256.
+- **Blocker (recorded):** the acceptance also asks for `cargo rattle prove`
+  green and the predicates in `lib/specs/Lib.antt`. The Rattle kit is x86-64
+  only and `qemu-x86_64`/the x86-64 loader are absent, so the Rattle
+  proof/typecheck cannot run on this aarch64 host. The generated AnTT lives in
+  `proofs/specs/` (the Rattle-lane artifact from the IR); **merging it into
+  `lib/specs/Lib.antt` is deliberately NOT done here** because
+  `cargo test`'s `proof_record_hashes_match_the_shipped_sources` pins the
+  digests of the shipped `lib/` sources against `docs/proof-verdict/record.json`,
+  and regenerating that record requires `cargo rattle prove`. The Z3 lane is
+  proved and verified; the Rattle lane proof + `Lib.antt` merge are **blocked**
+  on a host that can run `cargo rattle`.

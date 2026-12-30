@@ -1,0 +1,75 @@
+{
+  "ir_version": 1,
+  "description": "Shared predicate IR for the rattle→Typst parity spec. One description, two emitters: AnTT spec text and z3-proof-engine obligations. A predicate is a list of clauses; each clause is a bounded conjunction. The checker (Rust) and both proofs are generated from this file.",
+  "predicates": [
+    {
+      "name": "regionValid",
+      "doc": "Every child rect is inside its parent; siblings do not overlap except under overlay; a columns node's children tile its content box minus gutters.",
+      "kind": "arithmetic",
+      "fields": [
+        {"name": "p_left", "type": "Int"},
+        {"name": "p_top", "type": "Int"},
+        {"name": "p_right", "type": "Int"},
+        {"name": "p_bottom", "type": "Int"},
+        {"name": "c1_left", "type": "Int"},
+        {"name": "c1_top", "type": "Int"},
+        {"name": "c1_right", "type": "Int"},
+        {"name": "c1_bottom", "type": "Int"},
+        {"name": "c2_left", "type": "Int"},
+        {"name": "c2_top", "type": "Int"},
+        {"name": "c2_right", "type": "Int"},
+        {"name": "c2_bottom", "type": "Int"},
+        {"name": "gutter", "type": "Int"},
+        {"name": "overlay", "type": "Bool"}
+      ],
+      "clauses": [
+        {
+          "name": "containment",
+          "doc": "every child rect is inside the parent rect",
+          "expr": "(and (<= p_left c1_left) (<= p_top c1_top) (<= c1_right p_right) (<= c1_bottom p_bottom) (<= c1_left c1_right) (<= c1_top c1_bottom) (<= p_left c2_left) (<= p_top c2_top) (<= c2_right p_right) (<= c2_bottom p_bottom) (<= c2_left c2_right) (<= c2_top c2_bottom))"
+        },
+        {
+          "name": "sibling-disjoint",
+          "doc": "siblings do not overlap unless the parent is an overlay",
+          "expr": "(=> (not overlay) (or (<= c1_right c2_left) (<= c2_right c1_left) (<= c1_bottom c2_top) (<= c2_bottom c1_top)))"
+        },
+        {
+          "name": "columns-tile",
+          "doc": "columns children tile the parent content box with the declared gutter",
+          "expr": "(and (= c1_left p_left) (= (+ c1_right gutter) c2_left) (= c2_right p_right))"
+        }
+      ]
+    },
+    {
+      "name": "regionLeafValid",
+      "doc": "Every block's region equals exactly one leaf rect.",
+      "kind": "arithmetic",
+      "fields": [
+        {"name": "block_left", "type": "Int"},
+        {"name": "block_top", "type": "Int"},
+        {"name": "block_right", "type": "Int"},
+        {"name": "block_bottom", "type": "Int"},
+        {"name": "leaf1_left", "type": "Int"},
+        {"name": "leaf1_top", "type": "Int"},
+        {"name": "leaf1_right", "type": "Int"},
+        {"name": "leaf1_bottom", "type": "Int"},
+        {"name": "leaf2_left", "type": "Int"},
+        {"name": "leaf2_top", "type": "Int"},
+        {"name": "leaf2_right", "type": "Int"},
+        {"name": "leaf2_bottom", "type": "Int"}
+      ],
+      "clauses": [
+        {
+          "name": "matches-one-leaf",
+          "doc": "the block region equals leaf1 and is not the other leaf",
+          "expr": "(and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom))))"
+        },
+        {
+          "name": "well-formed",
+          "doc": "the block rect and the matched leaf are well-formed",
+          "expr": "(and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom))"
+        }
+      ]
+    }
+  ]
+}

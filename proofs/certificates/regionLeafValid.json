@@ -1,0 +1,70 @@
+{
+  "name": "regionLeafValid",
+  "obligation": "proofs/obligations/regionLeafValid.json",
+  "obligation_sha256": "40d83d053b6ec7af9bf724ec5eea04745720700d208561ed8949f1396c7d022f",
+  "verdict": "unsat",
+  "goal_status": "proved",
+  "proved": true,
+  "strategy": "logic:QF_LIA",
+  "logic": "QF_LIA",
+  "unsat_core": [
+    "a0",
+    "a1",
+    "a2"
+  ],
+  "minimized_core": [
+    "a0",
+    "a1",
+    "a2"
+  ],
+  "used_assumptions": [
+    "(and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom))))",
+    "(and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom))"
+  ],
+  "smt2_sha256": "10b946b739f59d13ec3df04ed2c0a933953186860dfbdfeb49317f591d3ea928",
+  "certificate": {
+    "certificate_version": 1,
+    "input_sha256": "10b946b739f59d13ec3df04ed2c0a933953186860dfbdfeb49317f591d3ea928",
+    "verdict": "unsat",
+    "strategy": "logic:QF_LIA",
+    "logic": "QF_LIA",
+    "elapsed_ms": 294,
+    "unsat_core": [
+      "a0",
+      "a1",
+      "a2"
+    ],
+    "model": null,
+    "model_replay": null,
+    "proof_sha256": null,
+    "z3_version": "4.15.4"
+  },
+  "verify": {
+    "valid": true,
+    "checks": [
+      {
+        "check": "schema",
+        "passed": true,
+        "detail": "version=1 verdict=unsat"
+      },
+      {
+        "check": "input_sha256",
+        "passed": true,
+        "detail": "10b946b739f59d13ec3df04ed2c0a933953186860dfbdfeb49317f591d3ea928"
+      },
+      {
+        "check": "cross_check",
+        "passed": true,
+        "detail": "cert=unsat rerun(default)=unsat"
+      },
+      {
+        "check": "unsat_core_subset",
+        "passed": true,
+        "detail": "indices=[0, 1, 2] check=unsat"
+      }
+    ],
+    "verified_at": 1798604916
+  },
+  "verify_valid": true,
+  "script": "(set-logic QF_LIA)\n(declare-const block_left Int)\n(declare-const block_top Int)\n(declare-const block_right Int)\n(declare-const block_bottom Int)\n(declare-const leaf1_left Int)\n(declare-const leaf1_top Int)\n(declare-const leaf1_right Int)\n(declare-const leaf1_bottom Int)\n(declare-const leaf2_left Int)\n(declare-const leaf2_top Int)\n(declare-const leaf2_right Int)\n(declare-const leaf2_bottom Int)\n(assert (! (and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom)))) :named a0))\n(assert (! (and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom)) :named a1))\n(assert (! (not (and (and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom)))) (and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom)))) :named goal))\n(check-sat)\n"
+}

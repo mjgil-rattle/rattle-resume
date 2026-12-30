@@ -1,0 +1,6 @@
+-- Generated from proofs/ir/predicates.json by proofs/emit.py.
+-- Do not edit by hand; edit the IR and re-run the emitter.
+abbrev pub regionLeafValid : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → Type 0
+regionLeafValid block_left block_top block_right block_bottom leaf1_left leaf1_top leaf1_right leaf1_bottom leaf2_left leaf2_top leaf2_right leaf2_bottom =
+    ((block_left ≡ leaf1_left) × (block_top ≡ leaf1_top) × (block_right ≡ leaf1_right) × (block_bottom ≡ leaf1_bottom) × (((block_left ≡ leaf2_left) → ⊥) ⊎ ((block_top ≡ leaf2_top) → ⊥) ⊎ ((block_right ≡ leaf2_right) → ⊥) ⊎ ((block_bottom ≡ leaf2_bottom) → ⊥)))
+  × ((leb_ℤ block_left block_right ≡ true) × (leb_ℤ block_top block_bottom ≡ true) × (leb_ℤ leaf1_left leaf1_right ≡ true) × (leb_ℤ leaf1_top leaf1_bottom ≡ true))

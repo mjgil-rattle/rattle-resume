@@ -1,0 +1,7 @@
+-- Generated from proofs/ir/predicates.json by proofs/emit.py.
+-- Do not edit by hand; edit the IR and re-run the emitter.
+abbrev pub regionValid : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → Bool → Type 0
+regionValid p_left p_top p_right p_bottom c1_left c1_top c1_right c1_bottom c2_left c2_top c2_right c2_bottom gutter overlay =
+    ((leb_ℤ p_left c1_left ≡ true) × (leb_ℤ p_top c1_top ≡ true) × (leb_ℤ c1_right p_right ≡ true) × (leb_ℤ c1_bottom p_bottom ≡ true) × (leb_ℤ c1_left c1_right ≡ true) × (leb_ℤ c1_top c1_bottom ≡ true) × (leb_ℤ p_left c2_left ≡ true) × (leb_ℤ p_top c2_top ≡ true) × (leb_ℤ c2_right p_right ≡ true) × (leb_ℤ c2_bottom p_bottom ≡ true) × (leb_ℤ c2_left c2_right ≡ true) × (leb_ℤ c2_top c2_bottom ≡ true))
+  × ((overlay ≡ false) → ((leb_ℤ c1_right c2_left ≡ true) ⊎ (leb_ℤ c2_right c1_left ≡ true) ⊎ (leb_ℤ c1_bottom c2_top ≡ true) ⊎ (leb_ℤ c2_bottom c1_top ≡ true)))
+  × ((c1_left ≡ p_left) × ((c1_right +ℤ gutter) ≡ c2_left) × (c2_right ≡ p_right))

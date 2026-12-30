@@ -1,0 +1,12 @@
+{
+  "name": "regionValid",
+  "doc": "Every child rect is inside its parent; siblings do not overlap except under overlay; a columns node's children tile its content box minus gutters.",
+  "logic": "QF_UF",
+  "declarations": "(declare-const p_left Int)\n(declare-const p_top Int)\n(declare-const p_right Int)\n(declare-const p_bottom Int)\n(declare-const c1_left Int)\n(declare-const c1_top Int)\n(declare-const c1_right Int)\n(declare-const c1_bottom Int)\n(declare-const c2_left Int)\n(declare-const c2_top Int)\n(declare-const c2_right Int)\n(declare-const c2_bottom Int)\n(declare-const gutter Int)\n(declare-const overlay Bool)",
+  "assumptions": [
+    "(and (<= p_left c1_left) (<= p_top c1_top) (<= c1_right p_right) (<= c1_bottom p_bottom) (<= c1_left c1_right) (<= c1_top c1_bottom) (<= p_left c2_left) (<= p_top c2_top) (<= c2_right p_right) (<= c2_bottom p_bottom) (<= c2_left c2_right) (<= c2_top c2_bottom))",
+    "(=> (not overlay) (or (<= c1_right c2_left) (<= c2_right c1_left) (<= c1_bottom c2_top) (<= c2_bottom c1_top)))",
+    "(and (= c1_left p_left) (= (+ c1_right gutter) c2_left) (= c2_right p_right))"
+  ],
+  "goal": "(and (and (<= p_left c1_left) (<= p_top c1_top) (<= c1_right p_right) (<= c1_bottom p_bottom) (<= c1_left c1_right) (<= c1_top c1_bottom) (<= p_left c2_left) (<= p_top c2_top) (<= c2_right p_right) (<= c2_bottom p_bottom) (<= c2_left c2_right) (<= c2_top c2_bottom)) (=> (not overlay) (or (<= c1_right c2_left) (<= c2_right c1_left) (<= c1_bottom c2_top) (<= c2_bottom c1_top))) (and (= c1_left p_left) (= (+ c1_right gutter) c2_left) (= c2_right p_right)))"
+}
