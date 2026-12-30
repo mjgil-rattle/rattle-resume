@@ -430,3 +430,28 @@ generated from the same IR.
   `coverage_holds_for_every_theme_and_fails_when_a_line_gap_is_introduced`
   (classic fixture true; a one-character gap in a line range → false).
   `cargo test --release --locked` → **119 passed, 0 failed**.
+
+## RTP-18 — certificates in the bundle
+
+- `crates/resume-cli/src/certificates.rs`: the six reviewed certificates
+  (`proofs/certificates/{regionValid,regionLeafValid,columnOrderValid,flowValid,decorationContained,coverage}.json`)
+  are compiled into the binary (`include_str!`) and written into
+  `certificates/<name>.json` by `export` (artifact digests recorded in the
+  manifest by the same artifacts map). `verify_dir(dir)` requires each bundle
+  certificate to be byte-identical to the bundled one and re-checks it with
+  z3-proof-engine's `verify_certificate` (schema, input hash, a different Z3
+  strategy, unsat-core subset re-check) via `python3` with
+  `PYTHONPATH=$Z3PROOF_ENGINE:$Z3PROOF_ENGINE/.z3lib` (default
+  `/home/m/workspaces/z3-proof-engine`, overridable with `Z3PROOF_ENGINE`).
+  `resume-cli`'s `verify` calls `certificates::verify_dir(dir)?` before
+  replaying the bundle.
+- Tests (`crates/resume-cli/src/certificates.rs` unit tests):
+  `bundled_certificates_reverify_and_a_tampered_one_is_rejected` (all 6
+  re-verify; flipping one byte of `coverage.json` → `differs from the bundled
+  proof certificate`), `a_certificate_directory_missing_one_file_fails`.
+  `cargo test --release --locked` → **121 passed, 0 failed**.
+- Blocker: the bundle-level `export`/`verify` command itself still needs the
+  x86-64 Rattle checker (cannot run on this aarch64 host, as recorded); the
+  certificate gate was exercised through `certificates::verify_dir` (the exact
+  code `verify` runs) and the bundle files were written by
+  `certificates::write_into`.

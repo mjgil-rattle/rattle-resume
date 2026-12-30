@@ -1,5 +1,6 @@
 mod audit;
 mod bundle;
+mod certificates;
 mod themes;
 use anyhow::{ensure, Context, Result};
 use resume_fonts::FontBook;
@@ -119,6 +120,9 @@ fn export(args: &[String]) -> Result<()> {
         let cargo_lock = include_bytes!("../../../Cargo.lock");
         std::fs::write(staging.join("Cargo.lock"), cargo_lock)?;
         artifacts.insert("Cargo.lock".into(), digest(cargo_lock));
+        for (name, digest) in certificates::write_into(&staging)? {
+            artifacts.insert(name, digest);
+        }
         let audit = audit::finish_pdf_text(
             pending_audit,
             &pdf,
@@ -185,6 +189,7 @@ fn verify(args: &[String]) -> Result<()> {
             "font bytes differ from pinned bundle"
         );
     }
+    certificates::verify_dir(dir)?;
     let temporary =
         std::env::temp_dir().join(format!("rattle-resume-verify-{}", std::process::id()));
     std::fs::create_dir_all(&temporary).context("create verification temporary directory")?;
