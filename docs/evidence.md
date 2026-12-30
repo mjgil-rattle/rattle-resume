@@ -537,3 +537,30 @@ generated from the same IR.
 - Outstanding host blockers (recorded, unchanged): `typst` absent (Typst
   baselines column null), x86-64 Rattle checker/kit not runnable on aarch64
   (`cargo rattle prove`, bundle-level `export`/`verify` gate, Rattle lane).
+
+## Follow-up fixes (RTP-13 bundle assets, RTP-17 coverage, RTP-24 re-audit)
+
+- RTP-13 completion — bundle `assets/` + manifest digest: `export` now loads
+  the document's image assets (`--assets DIR`, default `<input dir>/assets`),
+  verifies each SHA-256 against the decoration, writes `assets/<name>` into the
+  bundle and records `assets/<name>` → digest in `manifest.json`
+  (`crates/resume-cli/src/main.rs`, `crates/resume-cli/src/bundle.rs`
+  `complete_artifact_set` allows data-driven `assets/` entries). Test
+  `export_bundles_image_assets_with_their_declared_digest` (workflow.rs):
+  `manifest.artifacts["assets/avatar.png"] == 0dc82bc...` and a tampered asset
+  fails `verify` with `artifact digest mismatch`. Commit `d349570`.
+- RTP-17 strengthening — `coverage` in the IR now also requires leaf
+  membership: new fields `occurrences`, `declared_index`, `block_count` and
+  clauses `one-leaf-per-block` (`occurrences = 1`) and
+  `declared-index-in-range`; `coverage_valid` computes `occurrences` from the
+  layout leaf order. Test `coverage_requires_each_block_in_exactly_one_leaf`
+  (duplicated leaf id → false). Re-emitted and re-proved all 6 obligations
+  (`all 6 obligations proved and verified`); `z3proof corpus proofs/smt2
+  --verify` → 6/6. Commit `ab20fc4`.
+- Test note: the `export_bundles_image_assets…` test skips when Poppler is not
+  on PATH (same convention as the other PDF-checking workflow tests).
+- Shell note: the shared zig cache `/home/m/.cache/zig/o` was pruned mid-session
+  (another job), so builds used `ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache-rr` to
+  rebuild the toolchain cache; `cargo test --release --locked` → **123 passed,
+  0 failed**.
+- Re-ran `python3 scripts/final_audit.py` → `FINAL AUDIT PASSED` (exit 0).
