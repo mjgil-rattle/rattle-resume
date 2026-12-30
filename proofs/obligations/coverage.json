@@ -1,14 +1,16 @@
 {
   "name": "coverage",
-  "doc": "Extended coverage: every source character of a block is placed in exactly one line across columns; line bounds are well-formed and ordered without overlap; with one line the range is the whole body; with two or three lines the ranges start at 0, end at body_len, and leave at most one separating space between consecutive lines.",
+  "doc": "Extended coverage across columns: every block is listed in exactly one leaf region, and inside that block every source character is placed in exactly one line (bounds ordered, unused slots empty, lines tile the body).",
   "logic": "QF_LIA",
-  "declarations": "(declare-const body_len Int)\n(declare-const line1_start Int)\n(declare-const line1_end Int)\n(declare-const line2_start Int)\n(declare-const line2_end Int)\n(declare-const line3_start Int)\n(declare-const line3_end Int)\n(declare-const line_count Int)",
+  "declarations": "(declare-const body_len Int)\n(declare-const line1_start Int)\n(declare-const line1_end Int)\n(declare-const line2_start Int)\n(declare-const line2_end Int)\n(declare-const line3_start Int)\n(declare-const line3_end Int)\n(declare-const line_count Int)\n(declare-const occurrences Int)\n(declare-const declared_index Int)\n(declare-const block_count Int)",
   "assumptions": [
     "(and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0))))",
     "(=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len)))",
     "(=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len)))",
     "(=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len)))",
-    "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))"
+    "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))",
+    "(= occurrences 1)",
+    "(and (<= 0 declared_index) (< declared_index block_count))"
   ],
-  "goal": "(and (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)))"
+  "goal": "(and (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)) (= occurrences 1) (and (<= 0 declared_index) (< declared_index block_count)))"
 }

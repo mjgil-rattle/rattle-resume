@@ -980,6 +980,10 @@ fn _unused(_: BTreeMap<String, String>) {}
 
 #[test]
 fn export_bundles_image_assets_with_their_declared_digest() {
+    if !have_poppler() {
+        eprintln!("skipping: poppler-utils is not installed");
+        return;
+    }
     let temp = temp_dir("assets");
     let checker = fake_checker(&temp, "true", "true");
     let bundle = temp.join("bundle");

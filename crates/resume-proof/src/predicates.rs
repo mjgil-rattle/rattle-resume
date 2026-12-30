@@ -371,7 +371,16 @@ pub fn decoration_contained(doc: &Document, p: &Profile, plan: &Plan) -> Result<
 /// block's first line starts at 0 while the last ends at the body length.
 pub fn coverage_valid(doc: &Document, plan: &Plan) -> Result<bool> {
     let preds = predicates()?;
-    for (spec, block) in doc.blocks.iter().zip(&plan.blocks) {
+    // Every block id must be listed in exactly one leaf of the layout tree
+    // (`occurrences`); a document without a layout tree has one implicit leaf
+    // over every block.
+    let leaf_ids: Vec<String> = match &doc.layout {
+        Some(layout) => leaf_order(layout.clone()),
+        None => doc.blocks.iter().map(|b| b.id.clone()).collect(),
+    };
+    let block_count = doc.blocks.len() as i64;
+    for (declared, (spec, block)) in doc.blocks.iter().zip(&plan.blocks).enumerate() {
+        let occurrences = leaf_ids.iter().filter(|id| *id == &spec.id).count() as i64;
         let body_len = text(&spec.spans).len() as i64;
         let lines = &block.lines;
         let (mut s1, mut e1, mut s2, mut e2, mut s3, mut e3) = (0i64, 0, 0, 0, 0, 0);
@@ -396,6 +405,9 @@ pub fn coverage_valid(doc: &Document, plan: &Plan) -> Result<bool> {
             ("line3_start", s3),
             ("line3_end", e3),
             ("line_count", lines.len() as i64),
+            ("occurrences", occurrences),
+            ("declared_index", declared as i64),
+            ("block_count", block_count),
         ]);
         // The IR clause set is written for up to three lines per block; a
         // plan with more lines is checked by the geometric audit instead and

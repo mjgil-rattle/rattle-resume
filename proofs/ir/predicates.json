@@ -321,7 +321,7 @@
     },
     {
       "name": "coverage",
-      "doc": "Extended coverage: every source character of a block is placed in exactly one line across columns; line bounds are well-formed and ordered without overlap; with one line the range is the whole body; with two or three lines the ranges start at 0, end at body_len, and leave at most one separating space between consecutive lines.",
+      "doc": "Extended coverage across columns: every block is listed in exactly one leaf region, and inside that block every source character is placed in exactly one line (bounds ordered, unused slots empty, lines tile the body).",
       "kind": "arithmetic",
       "fields": [
         {
@@ -355,6 +355,18 @@
         {
           "name": "line_count",
           "type": "Int"
+        },
+        {
+          "name": "occurrences",
+          "type": "Int"
+        },
+        {
+          "name": "declared_index",
+          "type": "Int"
+        },
+        {
+          "name": "block_count",
+          "type": "Int"
         }
       ],
       "clauses": [
@@ -382,6 +394,16 @@
           "name": "line-count-bounds",
           "doc": "one to three lines per block, body non-negative",
           "expr": "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))"
+        },
+        {
+          "name": "one-leaf-per-block",
+          "doc": "each block id appears in exactly one leaf region",
+          "expr": "(= occurrences 1)"
+        },
+        {
+          "name": "declared-index-in-range",
+          "doc": "the block's declared index is within the document block range",
+          "expr": "(and (<= 0 declared_index) (< declared_index block_count))"
         }
       ]
     }

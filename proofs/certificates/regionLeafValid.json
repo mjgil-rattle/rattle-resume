@@ -28,7 +28,7 @@
     "verdict": "unsat",
     "strategy": "logic:QF_LIA",
     "logic": "QF_LIA",
-    "elapsed_ms": 90,
+    "elapsed_ms": 105,
     "unsat_core": [
       "a0",
       "a1",
@@ -63,7 +63,7 @@
         "detail": "indices=[0, 1, 2] check=unsat"
       }
     ],
-    "verified_at": 1798628830
+    "verified_at": 1798638762
   },
   "verify_valid": true,
   "script": "(set-logic QF_LIA)\n(declare-const block_left Int)\n(declare-const block_top Int)\n(declare-const block_right Int)\n(declare-const block_bottom Int)\n(declare-const leaf1_left Int)\n(declare-const leaf1_top Int)\n(declare-const leaf1_right Int)\n(declare-const leaf1_bottom Int)\n(declare-const leaf2_left Int)\n(declare-const leaf2_top Int)\n(declare-const leaf2_right Int)\n(declare-const leaf2_bottom Int)\n(assert (! (and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom)))) :named a0))\n(assert (! (and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom)) :named a1))\n(assert (! (not (and (and (= block_left leaf1_left) (= block_top leaf1_top) (= block_right leaf1_right) (= block_bottom leaf1_bottom) (or (not (= block_left leaf2_left)) (not (= block_top leaf2_top)) (not (= block_right leaf2_right)) (not (= block_bottom leaf2_bottom)))) (and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom)))) :named goal))\n(check-sat)\n"

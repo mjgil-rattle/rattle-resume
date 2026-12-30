@@ -732,3 +732,20 @@ fn coverage_holds_for_every_theme_and_fails_when_a_line_gap_is_introduced() {
     assert!(changed, "the fixture has a multi-line block");
     assert!(!resume_proof::predicates::coverage_valid(&doc, &wrong).unwrap());
 }
+
+#[test]
+fn coverage_requires_each_block_in_exactly_one_leaf() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/classic.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    assert!(resume_proof::predicates::coverage_valid(&doc, &plan).unwrap());
+    // Duplicate one block id in the layout leaf: two leaves claim the block.
+    let mut duplicated = doc.clone();
+    if let Some(layout) = duplicated.layout.as_mut() {
+        let first = layout.children[0].ids[0].clone();
+        layout.children[0].ids.push(first);
+    }
+    assert!(!resume_proof::predicates::coverage_valid(&duplicated, &plan).unwrap());
+}

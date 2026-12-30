@@ -1,7 +1,7 @@
 {
   "name": "coverage",
   "obligation": "proofs/obligations/coverage.json",
-  "obligation_sha256": "a7a274fd0dc84a5f1521fbe5b33182d46cf9f2d8dc50c51482856986060d3630",
+  "obligation_sha256": "82eb71d0feadd44a449cf17e6be216fcd7ced7c23b6ca700d2dde9455896a787",
   "verdict": "unsat",
   "goal_status": "proved",
   "proved": true,
@@ -13,7 +13,9 @@
     "a2",
     "a3",
     "a4",
-    "a5"
+    "a5",
+    "a6",
+    "a7"
   ],
   "minimized_core": [
     "a0",
@@ -21,30 +23,36 @@
     "a2",
     "a3",
     "a4",
-    "a5"
+    "a5",
+    "a6",
+    "a7"
   ],
   "used_assumptions": [
     "(and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0))))",
     "(=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len)))",
     "(=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len)))",
     "(=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len)))",
-    "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))"
+    "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))",
+    "(= occurrences 1)",
+    "(and (<= 0 declared_index) (< declared_index block_count))"
   ],
-  "smt2_sha256": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7",
+  "smt2_sha256": "58f1c230b1f000059a510c27d69ca0eec40cba22625ce67e79ee81b78036bb41",
   "certificate": {
     "certificate_version": 1,
-    "input_sha256": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7",
+    "input_sha256": "58f1c230b1f000059a510c27d69ca0eec40cba22625ce67e79ee81b78036bb41",
     "verdict": "unsat",
     "strategy": "logic:QF_LIA",
     "logic": "QF_LIA",
-    "elapsed_ms": 106,
+    "elapsed_ms": 700,
     "unsat_core": [
       "a0",
       "a1",
       "a2",
       "a3",
       "a4",
-      "a5"
+      "a5",
+      "a6",
+      "a7"
     ],
     "model": null,
     "model_replay": null,
@@ -62,7 +70,7 @@
       {
         "check": "input_sha256",
         "passed": true,
-        "detail": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7"
+        "detail": "58f1c230b1f000059a510c27d69ca0eec40cba22625ce67e79ee81b78036bb41"
       },
       {
         "check": "cross_check",
@@ -72,11 +80,11 @@
       {
         "check": "unsat_core_subset",
         "passed": true,
-        "detail": "indices=[0, 1, 2, 3, 4, 5] check=unsat"
+        "detail": "indices=[0, 1, 2, 3, 4, 5, 6, 7] check=unsat"
       }
     ],
-    "verified_at": 1798628829
+    "verified_at": 1798638761
   },
   "verify_valid": true,
-  "script": "(set-logic QF_LIA)\n(declare-const body_len Int)\n(declare-const line1_start Int)\n(declare-const line1_end Int)\n(declare-const line2_start Int)\n(declare-const line2_end Int)\n(declare-const line3_start Int)\n(declare-const line3_end Int)\n(declare-const line_count Int)\n(assert (! (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) :named a0))\n(assert (! (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) :named a1))\n(assert (! (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) :named a2))\n(assert (! (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) :named a3))\n(assert (! (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)) :named a4))\n(assert (! (not (and (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)))) :named goal))\n(check-sat)\n"
+  "script": "(set-logic QF_LIA)\n(declare-const body_len Int)\n(declare-const line1_start Int)\n(declare-const line1_end Int)\n(declare-const line2_start Int)\n(declare-const line2_end Int)\n(declare-const line3_start Int)\n(declare-const line3_end Int)\n(declare-const line_count Int)\n(declare-const occurrences Int)\n(declare-const declared_index Int)\n(declare-const block_count Int)\n(assert (! (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) :named a0))\n(assert (! (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) :named a1))\n(assert (! (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) :named a2))\n(assert (! (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) :named a3))\n(assert (! (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)) :named a4))\n(assert (! (= occurrences 1) :named a5))\n(assert (! (and (<= 0 declared_index) (< declared_index block_count)) :named a6))\n(assert (! (not (and (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)) (= occurrences 1) (and (<= 0 declared_index) (< declared_index block_count)))) :named goal))\n(check-sat)\n"
 }
