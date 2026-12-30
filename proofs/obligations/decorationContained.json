@@ -1,0 +1,12 @@
+{
+  "name": "decorationContained",
+  "doc": "A decoration rect is well-formed, inside its named region frame, and inside the page.",
+  "logic": "QF_LIA",
+  "declarations": "(declare-const dec_left Int)\n(declare-const dec_top Int)\n(declare-const dec_right Int)\n(declare-const dec_bottom Int)\n(declare-const region_left Int)\n(declare-const region_top Int)\n(declare-const region_right Int)\n(declare-const region_bottom Int)\n(declare-const page_right Int)\n(declare-const page_bottom Int)",
+  "assumptions": [
+    "(and (< dec_left dec_right) (< dec_top dec_bottom))",
+    "(and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom))",
+    "(and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom))"
+  ],
+  "goal": "(and (and (< dec_left dec_right) (< dec_top dec_bottom)) (and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom)) (and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom)))"
+}

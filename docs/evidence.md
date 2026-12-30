@@ -274,3 +274,37 @@ generated from the same IR.
   docs/typst-parity/reading-order.json with 9 rows; 0 failed`.
 - Every theme: `pages=1; searchable text and reading order matched;
   column_order_valid=true flow_valid=true`.
+
+## RTP-12 — fill and rule decorations
+
+- `crates/resume-model/src/lib.rs`: `Decoration` gains optional `fill { color }`,
+  `rule { thickness }`, `image { asset, sha256 }` (serde default/skip so old
+  plan JSON round-trips byte-for-byte); new `Document.decorations:
+  Vec<RegionDecoration>` (`fill { region, color }`, `rule { region, thickness,
+  y? }`, `image { region, asset, sha256 }`), validated: region exists in the
+  layout, colour `#rrggbb`, thickness 1..8 pt, asset name and sha256 hex.
+  `Plan.decorations: Vec<PageDecoration { pages, decoration }>`.
+- `crates/resume-layout/src/regions.rs`: `Regions.named` is now
+  `Vec<NamedRegion { name, frame, band }>` (band flag marks bleed-band regions).
+  `resolve_decorations` turns each document decoration into page coordinates:
+  fill = region frame × (band_height for a band region, page height otherwise);
+  rule = that frame at `y` with its thickness. Decoration outside its region or
+  the page is rejected (`resolve_decorations`).
+- `crates/resume-pdf/src/lib.rs`: page-level decorations are drawn before the
+  text (untagged Layout artifact), fill parsed from `#rrggbb` into an RGB fill.
+- `crates/resume-cli/src/bundle.rs`: `plan.json` writer serializes
+  `decorations` (pages + decoration incl. fill/rule/image) exactly as serde.
+- `proofs/ir/predicates.json`: added `decorationContained` (well-formed;
+  inside region frame; inside page); `python3 proofs/emit.py`;
+  `prove_all.py` → `decorationContained: verdict=unsat goal=proved
+  core=['a0','a1','a2','a3'] verify_valid=True`; `all 5 obligations proved and
+  verified`.
+- Checker: `resume_proof::predicates::decoration_contained(doc, p, plan)`
+  evaluates the IR for every resolved decoration.
+- `examples/themes/sidebar.json` gains
+  `"decorations": [{"kind":"fill","region":"sidebar","color":"#f2f4f7"}]`
+  (via `scripts/gen_theme_fixtures.py`). `export-pdf` → `Exported PDF (47307
+  bytes, 1 page(s))`; `audit-pdf` → `column_order_valid=true flow_valid=true`.
+- Test `decoration_contained_accepts_the_sidebar_fill_and_rejects_an_escaping_fill`.
+  `cargo test --release --locked` → **116 passed, 0 failed**;
+  `scripts/reading_order_audit.py` → 9 rows, 0 failed; baselines regenerated.

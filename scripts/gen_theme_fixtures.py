@@ -280,13 +280,16 @@ def build():
         profile(margin=pt(40)),
     )
 
-    # sidebar: 30/70 synchronized sidebar.
+    # sidebar: 30/70 synchronized sidebar with a sidebar fill (RTP-12).
     docs["sidebar"] = make_document(
         "sidebar",
         ALL_IDS,
         two_column_layout(SIDEBAR_IDS, MAIN_IDS, [30, 70], 16, "synchronized"),
         profile(margin=pt(42)),
     )
+    docs["sidebar"]["decorations"] = [
+        {"kind": "fill", "region": "sidebar", "color": "#f2f4f7"}
+    ]
 
     # compact: single column, small margin, small leading.
     docs["compact"] = make_document(

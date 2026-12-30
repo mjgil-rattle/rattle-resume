@@ -254,6 +254,70 @@
           "expr": "(and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col))"
         }
       ]
+    },
+    {
+      "name": "decorationContained",
+      "doc": "A decoration rect is well-formed, inside its named region frame, and inside the page.",
+      "kind": "arithmetic",
+      "fields": [
+        {
+          "name": "dec_left",
+          "type": "Int"
+        },
+        {
+          "name": "dec_top",
+          "type": "Int"
+        },
+        {
+          "name": "dec_right",
+          "type": "Int"
+        },
+        {
+          "name": "dec_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "region_left",
+          "type": "Int"
+        },
+        {
+          "name": "region_top",
+          "type": "Int"
+        },
+        {
+          "name": "region_right",
+          "type": "Int"
+        },
+        {
+          "name": "region_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "page_right",
+          "type": "Int"
+        },
+        {
+          "name": "page_bottom",
+          "type": "Int"
+        }
+      ],
+      "clauses": [
+        {
+          "name": "well-formed",
+          "doc": "the decoration rect is non-empty",
+          "expr": "(and (< dec_left dec_right) (< dec_top dec_bottom))"
+        },
+        {
+          "name": "inside-region",
+          "doc": "the decoration is inside its region frame",
+          "expr": "(and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom))"
+        },
+        {
+          "name": "inside-page",
+          "doc": "the decoration is inside the page starting at the origin",
+          "expr": "(and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom))"
+        }
+      ]
     }
   ]
 }

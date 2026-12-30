@@ -1,0 +1,7 @@
+-- Generated from proofs/ir/predicates.json by proofs/emit.py.
+-- Do not edit by hand; edit the IR and re-run the emitter.
+abbrev pub decorationContained : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → Type 0
+decorationContained dec_left dec_top dec_right dec_bottom region_left region_top region_right region_bottom page_right page_bottom =
+    ((ltb_ℤ dec_left dec_right ≡ true) × (ltb_ℤ dec_top dec_bottom ≡ true))
+  × ((leb_ℤ region_left dec_left ≡ true) × (leb_ℤ dec_right region_right ≡ true) × (leb_ℤ region_top dec_top ≡ true) × (leb_ℤ dec_bottom region_bottom ≡ true))
+  × ((leb_ℤ (pos 0) dec_left ≡ true) × (leb_ℤ (pos 0) dec_top ≡ true) × (leb_ℤ dec_right page_right ≡ true) × (leb_ℤ dec_bottom page_bottom ≡ true))

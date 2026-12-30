@@ -1,6 +1,6 @@
 //! Deterministic, restricted line and page planning. The result is a proposal for Lean.
 mod regions;
-pub use regions::{resolve, split_columns, Column, Frame, Group, Regions};
+pub use regions::{resolve, split_columns, Column, Frame, Group, NamedRegion, Regions};
 use anyhow::{bail, ensure, Context, Result};
 use resume_fonts::{fits, run_bounds, width, FontBook};
 use resume_model::*;
@@ -385,6 +385,9 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook, left: i64, right: i64) -> Re
                 bottom: mid + p.marker_width / 2,
             },
             circle: true,
+            fill: None,
+            rule: None,
+            image: None,
         });
     }
     let extra = if b.kind == Kind::Section {
@@ -397,6 +400,9 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook, left: i64, right: i64) -> Re
                 bottom: y + p.rule_thickness,
             },
             circle: false,
+            fill: None,
+            rule: None,
+            image: None,
         });
         p.section_tail
     } else {
@@ -747,6 +753,9 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
                                         + p.header_rule_thickness,
                                 },
                                 circle: false,
+                                fill: None,
+                                rule: None,
+                                image: None,
                             })
                             .into_iter()
                             .collect()
@@ -757,6 +766,7 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
             }
         }
     }
+    let decorations = resolve_decorations(doc, p, &regions, page + 1)?;
     let fonts = book.hashes();
     Ok(Plan {
         schema: SCHEMA,
@@ -765,5 +775,110 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
         pages: page + 1,
         blocks,
         header,
+        decorations,
     })
+}
+
+/// Turn the document's region decorations into page-space decorations.
+///
+/// A `fill` covers the named region's frame: the bleed band for a band
+/// region (`0..band_height`), otherwise the full page height
+/// (`0..height`). A `rule` spans the same frame at its `y` offset (default
+/// 0). Every decoration is checked to lie inside its region and inside the
+/// page; a decoration that does not is rejected rather than clipped.
+fn resolve_decorations(
+    doc: &Document,
+    p: &Profile,
+    regions: &Regions,
+    pages: usize,
+) -> Result<Vec<PageDecoration>> {
+    let mut out = Vec::with_capacity(doc.decorations.len());
+    let all_pages: Vec<usize> = (0..pages).collect();
+    for d in &doc.decorations {
+        let region = regions
+            .named
+            .iter()
+            .find(|r| r.name == d.region())
+            .with_context(|| format!("decoration region {} is not in the layout", d.region()))?;
+        let top = 0i64;
+        let bottom = if region.band { regions.band_height } else { p.height };
+        let rect = Rect {
+            left: region.frame.left,
+            right: region.frame.right,
+            top,
+            bottom,
+        };
+        let ensure_contained = |r: Rect| -> Result<()> {
+            ensure!(
+                r.left >= 0
+                    && r.top >= 0
+                    && r.right <= p.width
+                    && r.bottom <= p.height
+                    && r.left < r.right
+                    && r.top < r.bottom,
+                "decoration for region {} exceeds the page",
+                region.name
+            );
+            ensure!(
+                rect.left <= r.left
+                    && r.right <= rect.right
+                    && rect.top <= r.top
+                    && r.bottom <= rect.bottom,
+                "decoration for region {} exceeds its region frame",
+                region.name
+            );
+            Ok(())
+        };
+        let decoration = match d {
+            RegionDecoration::Fill { color, .. } => {
+                ensure_contained(rect)?;
+                Decoration {
+                    rect,
+                    circle: false,
+                    fill: Some(Fill {
+                        color: color.clone(),
+                    }),
+                    rule: None,
+                    image: None,
+                }
+            }
+            RegionDecoration::Rule { thickness, y, .. } => {
+                let y = y.unwrap_or(0);
+                let r = Rect {
+                    left: rect.left,
+                    right: rect.right,
+                    top: y,
+                    bottom: y + thickness,
+                };
+                ensure_contained(r)?;
+                Decoration {
+                    rect: r,
+                    circle: false,
+                    fill: None,
+                    rule: Some(Rule {
+                        thickness: *thickness,
+                    }),
+                    image: None,
+                }
+            }
+            RegionDecoration::Image { asset, sha256, .. } => {
+                ensure_contained(rect)?;
+                Decoration {
+                    rect,
+                    circle: false,
+                    fill: None,
+                    rule: None,
+                    image: Some(ImageRef {
+                        asset: asset.clone(),
+                        sha256: sha256.clone(),
+                    }),
+                }
+            }
+        };
+        out.push(PageDecoration {
+            pages: all_pages.clone(),
+            decoration,
+        });
+    }
+    Ok(out)
 }

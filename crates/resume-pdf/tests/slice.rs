@@ -296,6 +296,7 @@ fn link_annotations_match_audit_and_links_survive_both_renderers() {
             Block::bullet("plain", vec![Span::plain("No link here")], 1),
         ],
         layout: None,
+        decorations: vec![],
     };
     let p = Profile::default();
     let plan = layout(&doc, &p, &book).unwrap();

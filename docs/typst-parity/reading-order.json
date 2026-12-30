@@ -8,7 +8,7 @@
       "theme": "classic",
       "fixture": "examples/themes/classic.json",
       "export_rc": 0,
-      "export": "Exported PDF (52067 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/classic.pdf",
+      "export": "Exported PDF (52067 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/classic.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2236",
@@ -21,7 +21,7 @@
       "theme": "moderncv",
       "fixture": "examples/themes/moderncv.json",
       "export_rc": 0,
-      "export": "Exported PDF (47269 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/moderncv.pdf",
+      "export": "Exported PDF (47269 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/moderncv.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=6; absolute cluster origins checked=1150",
@@ -34,7 +34,7 @@
       "theme": "sb2nov",
       "fixture": "examples/themes/sb2nov.json",
       "export_rc": 0,
-      "export": "Exported PDF (51941 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/sb2nov.pdf",
+      "export": "Exported PDF (51941 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/sb2nov.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2237",
@@ -47,7 +47,7 @@
       "theme": "engineering",
       "fixture": "examples/themes/engineering.json",
       "export_rc": 0,
-      "export": "Exported PDF (47678 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/engineering.pdf",
+      "export": "Exported PDF (47678 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/engineering.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=6; absolute cluster origins checked=1146",
@@ -60,7 +60,7 @@
       "theme": "deedy",
       "fixture": "examples/themes/deedy.json",
       "export_rc": 0,
-      "export": "Exported PDF (47254 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/deedy.pdf",
+      "export": "Exported PDF (47254 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/deedy.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=6; absolute cluster origins checked=1150",
@@ -73,7 +73,7 @@
       "theme": "modern-deedy",
       "fixture": "examples/themes/modern-deedy.json",
       "export_rc": 0,
-      "export": "Exported PDF (47286 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/modern-deedy.pdf",
+      "export": "Exported PDF (47286 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/modern-deedy.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=6; absolute cluster origins checked=1150",
@@ -86,7 +86,7 @@
       "theme": "sidebar",
       "fixture": "examples/themes/sidebar.json",
       "export_rc": 0,
-      "export": "Exported PDF (47252 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/sidebar.pdf",
+      "export": "Exported PDF (47307 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/sidebar.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=6; absolute cluster origins checked=1150",
@@ -99,7 +99,7 @@
       "theme": "compact",
       "fixture": "examples/themes/compact.json",
       "export_rc": 0,
-      "export": "Exported PDF (51948 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/compact.pdf",
+      "export": "Exported PDF (51948 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/compact.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2237",
@@ -112,7 +112,7 @@
       "theme": "academic",
       "fixture": "examples/themes/academic.json",
       "export_rc": 0,
-      "export": "Exported PDF (47738 bytes, 1 page(s)): /tmp/reading-order-o3rcx7ml/academic.pdf",
+      "export": "Exported PDF (47738 bytes, 1 page(s)): /tmp/reading-order-xga6jtv2/academic.pdf",
       "audit_rc": 0,
       "audit": [
         "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=3; absolute cluster origins checked=2099",

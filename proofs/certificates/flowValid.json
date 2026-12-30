@@ -37,7 +37,7 @@
     "verdict": "unsat",
     "strategy": "logic:QF_LIA",
     "logic": "QF_LIA",
-    "elapsed_ms": 118,
+    "elapsed_ms": 173,
     "unsat_core": [
       "a0",
       "a1",
@@ -75,7 +75,7 @@
         "detail": "indices=[0, 1, 2, 3, 4, 5] check=unsat"
       }
     ],
-    "verified_at": 1798613924
+    "verified_at": 1798616256
   },
   "verify_valid": true,
   "script": "(set-logic QF_LIA)\n(declare-const a_page Int)\n(declare-const b_page Int)\n(declare-const a_col Int)\n(declare-const b_col Int)\n(declare-const a_top Int)\n(declare-const b_top Int)\n(declare-const col_top Int)\n(declare-const first_col Int)\n(assert (! (=> (and (= a_page b_page) (= a_col b_col)) (<= a_top b_top)) :named a0))\n(assert (! (=> (= a_page b_page) (<= a_col b_col)) :named a1))\n(assert (! (=> (and (= a_page b_page) (< a_col b_col)) (= b_top col_top)) :named a2))\n(assert (! (=> (< a_page b_page) (and (= b_page (+ a_page 1)) (= b_col first_col))) :named a3))\n(assert (! (and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col)) :named a4))\n(assert (! (not (and (=> (and (= a_page b_page) (= a_col b_col)) (<= a_top b_top)) (=> (= a_page b_page) (<= a_col b_col)) (=> (and (= a_page b_page) (< a_col b_col)) (= b_top col_top)) (=> (< a_page b_page) (and (= b_page (+ a_page 1)) (= b_col first_col))) (and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col)))) :named goal))\n(check-sat)\n"

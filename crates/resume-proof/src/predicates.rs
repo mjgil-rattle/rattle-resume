@@ -19,20 +19,6 @@ pub enum Value {
     Bool(bool),
 }
 
-impl Value {
-    fn int(&self) -> Result<i64> {
-        match self {
-            Value::Int(v) => Ok(*v),
-            _ => bail!("expected an integer"),
-        }
-    }
-    fn boolean(&self) -> Result<bool> {
-        match self {
-            Value::Bool(v) => Ok(*v),
-            _ => bail!("expected a boolean"),
-        }
-    }
-}
 
 /// A parsed S-expression of the IR expression language.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -325,6 +311,51 @@ pub fn flow_valid(doc: &Document, p: &Profile, plan: &Plan) -> Result<bool> {
             ("first_col", first_col),
         ]);
         if !preds.holds("flowValid", &ints, &BTreeMap::new())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `decorationContained`: every resolved decoration is well-formed, inside its
+/// named region frame, and inside the page.
+///
+/// A decoration attaches to the named region whose frame matches its
+/// horizontal extent (the bleed band for a band region, otherwise the full
+/// page height); the page is `0..width x 0..height`. A decoration that matches
+/// no region frame, or leaves it, fails the predicate.
+pub fn decoration_contained(doc: &Document, p: &Profile, plan: &Plan) -> Result<bool> {
+    let preds = predicates()?;
+    let regions = resume_layout::resolve(doc, p)?;
+    for page_dec in &plan.decorations {
+        let d = &page_dec.decoration;
+        let frame = regions.named.iter().find(|r| {
+            d.rect.left == r.frame.left
+                && d.rect.right == r.frame.right
+                && d.rect.bottom <= if r.band { regions.band_height } else { p.height }
+        });
+        let frame = match frame {
+            Some(f) => f,
+            None => return Ok(false),
+        };
+        let bottom = if frame.band {
+            regions.band_height
+        } else {
+            p.height
+        };
+        let ints: BTreeMap<&str, i64> = BTreeMap::from([
+            ("dec_left", d.rect.left),
+            ("dec_top", d.rect.top),
+            ("dec_right", d.rect.right),
+            ("dec_bottom", d.rect.bottom),
+            ("region_left", frame.frame.left),
+            ("region_top", 0),
+            ("region_right", frame.frame.right),
+            ("region_bottom", bottom),
+            ("page_right", p.width),
+            ("page_bottom", p.height),
+        ]);
+        if !preds.holds("decorationContained", &ints, &BTreeMap::new())? {
             return Ok(false);
         }
     }

@@ -769,5 +769,12 @@
         ]
       }
     ]
-  }
+  },
+  "decorations": [
+    {
+      "kind": "fill",
+      "region": "sidebar",
+      "color": "#f2f4f7"
+    }
+  ]
 }

@@ -157,6 +157,7 @@ fn rr1_encoding_encodes_labels_right_fields_and_headers() {
         ],
         blocks: vec![row, bullet],
         layout: None,
+        decorations: vec![],
     };
     let p = Profile::default();
     let plan = layout(&doc, &p, &book).unwrap();
@@ -626,4 +627,18 @@ fn flow_valid_holds_for_flowing_columns_and_fails_when_a_block_jumps_up() {
         .unwrap();
     wrong.blocks[target].region.top += 500;
     assert!(!resume_proof::predicates::flow_valid(&doc, &p, &wrong).unwrap());
+}
+
+#[test]
+fn decoration_contained_accepts_the_sidebar_fill_and_rejects_an_escaping_fill() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/sidebar.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    assert!(!plan.decorations.is_empty());
+    assert!(resume_proof::predicates::decoration_contained(&doc, &p, &plan).unwrap());
+    let mut wrong = plan.clone();
+    wrong.decorations[0].decoration.rect.right = p.width + 10;
+    assert!(!resume_proof::predicates::decoration_contained(&doc, &p, &wrong).unwrap());
 }

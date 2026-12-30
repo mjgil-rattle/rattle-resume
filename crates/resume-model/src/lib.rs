@@ -142,6 +142,9 @@ pub struct Document {
     pub blocks: Vec<Block>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<LayoutNode>,
+    /// Region decorations (fills, rules, images) attached to named regions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decorations: Vec<RegionDecoration>,
 }
 impl Document {
     pub fn single(block: Block) -> Self {
@@ -152,6 +155,7 @@ impl Document {
             header: vec![],
             blocks: vec![block],
             layout: None,
+            decorations: vec![],
         }
     }
     pub fn validate(&self) -> Result<()> {
@@ -269,8 +273,21 @@ impl Document {
             !self.blocks.last().unwrap().keep_next,
             "last block cannot keep next"
         );
+        let mut region_names = BTreeSet::new();
         if let Some(layout) = &self.layout {
-            validate_layout(layout, self)?;
+            let names = validate_layout(layout, self)?;
+            region_names.extend(names);
+        }
+        ensure!(
+            self.decorations.is_empty() || self.schema >= 2,
+            "document schema 2 is required for decorations"
+        );
+        ensure!(
+            self.decorations.len() <= 32,
+            "document has more than 32 decorations"
+        );
+        for d in &self.decorations {
+            d.validate(&region_names)?;
         }
         for c in &self.header {
             ensure!(
@@ -551,6 +568,110 @@ pub struct Line {
 pub struct Decoration {
     pub rect: Rect,
     pub circle: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Fill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<Rule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageRef>,
+}
+/// A solid fill colour (`#rrggbb`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fill {
+    pub color: String,
+}
+/// A horizontal rule of `thickness` grid units.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub thickness: i64,
+}
+/// An image asset with its SHA-256 digest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageRef {
+    pub asset: String,
+    pub sha256: String,
+}
+/// A decoration attached to a named region of the layout tree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RegionDecoration {
+    Fill {
+        region: String,
+        color: String,
+    },
+    Rule {
+        region: String,
+        thickness: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<i64>,
+    },
+    Image {
+        region: String,
+        asset: String,
+        sha256: String,
+    },
+}
+impl RegionDecoration {
+    pub fn region(&self) -> &str {
+        match self {
+            RegionDecoration::Fill { region, .. }
+            | RegionDecoration::Rule { region, .. }
+            | RegionDecoration::Image { region, .. } => region,
+        }
+    }
+    fn validate(&self, names: &BTreeSet<String>) -> Result<()> {
+        let region = self.region();
+        ensure!(
+            names.contains(region),
+            "decoration references unknown region: {region}"
+        );
+        match self {
+            RegionDecoration::Fill { color, .. } => validate_color(color),
+            RegionDecoration::Rule { thickness, y, .. } => {
+                ensure!(
+                    (1..=pt(8)).contains(thickness),
+                    "rule thickness outside 1..8 pt"
+                );
+                ensure!(
+                    y.is_none_or(|v| (0..=pt(1440)).contains(&v)),
+                    "rule y outside the page"
+                );
+                Ok(())
+            }
+            RegionDecoration::Image { asset, sha256, .. } => {
+                ensure!(
+                    !asset.is_empty()
+                        && asset.len() <= 128
+                        && asset
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-' || c == b'_')
+                        && !asset.contains(".."),
+                    "invalid image asset name"
+                );
+                ensure!(
+                    sha256.len() == 64
+                        && sha256.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                    "image sha256 must be 64 lowercase hex digits"
+                );
+                Ok(())
+            }
+        }
+    }
+}
+/// `#rrggbb` lower-case hex colour.
+pub fn validate_color(color: &str) -> Result<()> {
+    ensure!(
+        color.len() == 7
+            && color.starts_with('#')
+            && color[1..]
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+        "colour must be #rrggbb lower-case hex: {color}"
+    );
+    Ok(())
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -588,6 +709,16 @@ pub struct Plan {
     pub pages: usize,
     pub blocks: Vec<PlannedBlock>,
     pub header: Vec<HeaderLine>,
+    /// Region decorations resolved to page coordinates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decorations: Vec<PageDecoration>,
+}
+/// A resolved decoration with the pages it is drawn on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageDecoration {
+    pub pages: Vec<usize>,
+    pub decoration: Decoration,
 }
 pub fn revision(doc: &Document, p: &Profile, fonts: &[String]) -> Result<String> {
     Ok(digest(&canonical(&(doc, p, fonts))?))

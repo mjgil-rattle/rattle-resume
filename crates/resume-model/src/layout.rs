@@ -124,7 +124,7 @@ pub fn validate_layout(layout: &LayoutNode, doc: &Document) -> Result<Vec<String
         order.len() == block_ids.len() && order.iter().zip(&block_ids).all(|(a, b)| a == b),
         "layout leaves must list every block id exactly once in document order"
     );
-    Ok(order)
+    Ok(names.into_iter().collect())
 }
 
 fn walk(
@@ -377,8 +377,8 @@ mod tests {
     fn stack_tree_validates_and_orders_ids() {
         let d = doc(&["a", "b", "c"]);
             let layout = two_columns(&["a"], &["b", "c"], &[32, 68], 14 * GRID, Flow::Synchronized);
-        let order = validate_layout(&layout, &d).unwrap();
-        assert_eq!(order, vec!["a", "b", "c"]);
+        let names = validate_layout(&layout, &d).unwrap();
+        assert!(names.contains(&"sidebar".to_string()) && names.contains(&"main".to_string()));
         assert_eq!(leaf_nodes(&layout).len(), 2);
         assert!(find_region(&layout, "sidebar").is_some());
     }

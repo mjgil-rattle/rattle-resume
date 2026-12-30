@@ -59,8 +59,18 @@ pub struct Regions {
     /// spans the page margins; they do not paginate.
     pub band: Vec<Column>,
     pub group: Group,
-    /// Named region frames for decorations: name -> horizontal frame.
-    pub named: Vec<(String, Frame)>,
+    /// Named region frames for decorations, in declaration order.
+    pub named: Vec<NamedRegion>,
+}
+
+/// A named region: its horizontal frame and whether it lives in the bleed
+/// band (vertical extent `0..band_height`) or in the page flow (full page
+/// height for a background fill).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedRegion {
+    pub name: String,
+    pub frame: Frame,
+    pub band: bool,
 }
 
 /// Split `[left, right]` into `weights` columns separated by `gutter`.
@@ -178,7 +188,7 @@ fn resolve_stack(
                     "bleed band takes a stack or blocks leaf"
                 );
                 if let Some(name) = &child.name {
-                    out.named.push((name.clone(), band_frame));
+                    out.named.push(NamedRegion { name: name.clone(), frame: band_frame, band: true });
                 }
                 // Band content does not paginate; it is laid out in the band,
                 // inside the page margins.
@@ -200,7 +210,7 @@ fn resolve_stack(
                 let weights = weights_for(child);
                 let gutter = child.gutter.unwrap_or(0);
                 if let Some(name) = &child.name {
-                    out.named.push((name.clone(), frame));
+                    out.named.push(NamedRegion { name: name.clone(), frame, band: false });
                 }
                 let frames = split_columns(frame.left, frame.right, &weights, gutter);
                 let per_row = frames.len();
@@ -220,7 +230,7 @@ fn resolve_stack(
                     if let Some(name) = &cell.name {
                         // A named cell is that column's region name.
                         columns[slot].name = Some(name.clone());
-                        out.named.push((name.clone(), cell_frame));
+                        out.named.push(NamedRegion { name: name.clone(), frame: cell_frame, band: false });
                     }
                     collect_column(cell, cell_frame, p, out, &mut columns[slot].ids)?;
                 }
@@ -238,7 +248,7 @@ fn resolve_stack(
                 *seen_group = true;
                 let name = child.name.clone();
                 if let Some(name) = &name {
-                    out.named.push((name.clone(), frame));
+                    out.named.push(NamedRegion { name: name.clone(), frame, band: false });
                 }
                 let mut ids = vec![];
                 for id in &child.ids {
@@ -267,7 +277,7 @@ fn resolve_stack(
                 // the planner. Nothing to do here beyond recording names.
                 for child in &child.children {
                     if let Some(name) = &child.name {
-                        out.named.push((name.clone(), frame));
+                        out.named.push(NamedRegion { name: name.clone(), frame, band: false });
                     }
                 }
                 let _ = p;
@@ -290,7 +300,7 @@ fn collect_fixed(
         NodeKind::Blocks => {
             let name = node.name.clone();
             if let Some(name) = &name {
-                out.named.push((name.clone(), frame));
+                out.named.push(NamedRegion { name: name.clone(), frame, band: true });
             }
             out.band.push(Column {
                 name,
@@ -335,7 +345,7 @@ fn collect_column(
     match node.kind {
         NodeKind::Blocks => {
             if let Some(name) = &node.name {
-                out.named.push((name.clone(), frame));
+                out.named.push(NamedRegion { name: name.clone(), frame, band: false });
             }
             ids.extend(node.ids.iter().cloned());
         }

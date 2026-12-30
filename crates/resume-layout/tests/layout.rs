@@ -292,6 +292,7 @@ fn header_lines_are_positioned_inside_reserved_cells() {
         header: header(),
         blocks: vec![Block::bullet("b", vec![Span::plain("Body")], 1)],
         layout: None,
+        decorations: vec![],
     };
     let p = Profile::default();
     let plan = layout(&doc, &p, &book()).unwrap();
@@ -351,6 +352,7 @@ fn header_rule_and_overflow_diagnostics_follow_profile() {
         header,
         blocks: vec![Block::bullet("b", vec![Span::plain("Body")], 1)],
         layout: None,
+        decorations: vec![],
     };
     let plan = layout(&doc, &p, &book()).unwrap();
     let rule = &plan
@@ -602,6 +604,7 @@ fn pagination_respects_page_groups_and_header_repetition() {
         header: vec![],
         blocks,
         layout: None,
+        decorations: vec![],
     };
     let plan = layout(&doc, &p, &book()).unwrap();
     assert!(plan.pages > 1);

@@ -1,0 +1,74 @@
+{
+  "name": "decorationContained",
+  "obligation": "proofs/obligations/decorationContained.json",
+  "obligation_sha256": "bf34fc7d0232b67486145ba9074616e12bf9ff06fe4bf83029f4a1c423cac3b8",
+  "verdict": "unsat",
+  "goal_status": "proved",
+  "proved": true,
+  "strategy": "logic:QF_LIA",
+  "logic": "QF_LIA",
+  "unsat_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3"
+  ],
+  "minimized_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3"
+  ],
+  "used_assumptions": [
+    "(and (< dec_left dec_right) (< dec_top dec_bottom))",
+    "(and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom))",
+    "(and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom))"
+  ],
+  "smt2_sha256": "12576ac4dd9e5d75bc8e0be335de795ff5f43d5601c5288690b5e7df7e56d84f",
+  "certificate": {
+    "certificate_version": 1,
+    "input_sha256": "12576ac4dd9e5d75bc8e0be335de795ff5f43d5601c5288690b5e7df7e56d84f",
+    "verdict": "unsat",
+    "strategy": "logic:QF_LIA",
+    "logic": "QF_LIA",
+    "elapsed_ms": 97,
+    "unsat_core": [
+      "a0",
+      "a1",
+      "a2",
+      "a3"
+    ],
+    "model": null,
+    "model_replay": null,
+    "proof_sha256": null,
+    "z3_version": "4.15.4"
+  },
+  "verify": {
+    "valid": true,
+    "checks": [
+      {
+        "check": "schema",
+        "passed": true,
+        "detail": "version=1 verdict=unsat"
+      },
+      {
+        "check": "input_sha256",
+        "passed": true,
+        "detail": "12576ac4dd9e5d75bc8e0be335de795ff5f43d5601c5288690b5e7df7e56d84f"
+      },
+      {
+        "check": "cross_check",
+        "passed": true,
+        "detail": "cert=unsat rerun(default)=unsat"
+      },
+      {
+        "check": "unsat_core_subset",
+        "passed": true,
+        "detail": "indices=[0, 1, 2, 3] check=unsat"
+      }
+    ],
+    "verified_at": 1798616256
+  },
+  "verify_valid": true,
+  "script": "(set-logic QF_LIA)\n(declare-const dec_left Int)\n(declare-const dec_top Int)\n(declare-const dec_right Int)\n(declare-const dec_bottom Int)\n(declare-const region_left Int)\n(declare-const region_top Int)\n(declare-const region_right Int)\n(declare-const region_bottom Int)\n(declare-const page_right Int)\n(declare-const page_bottom Int)\n(assert (! (and (< dec_left dec_right) (< dec_top dec_bottom)) :named a0))\n(assert (! (and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom)) :named a1))\n(assert (! (and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom)) :named a2))\n(assert (! (not (and (and (< dec_left dec_right) (< dec_top dec_bottom)) (and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom)) (and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom)))) :named goal))\n(check-sat)\n"
+}

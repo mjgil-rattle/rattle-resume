@@ -31,7 +31,7 @@
     "verdict": "unsat",
     "strategy": "logic:QF_LIA",
     "logic": "QF_LIA",
-    "elapsed_ms": 409,
+    "elapsed_ms": 486,
     "unsat_core": [
       "a0",
       "a1",
@@ -67,7 +67,7 @@
         "detail": "indices=[0, 1, 2, 3] check=unsat"
       }
     ],
-    "verified_at": 1798613924
+    "verified_at": 1798616256
   },
   "verify_valid": true,
   "script": "(set-logic QF_LIA)\n(declare-const a_declared Int)\n(declare-const b_declared Int)\n(declare-const a_reading Int)\n(declare-const b_reading Int)\n(assert (! (=> (< a_declared b_declared) (< a_reading b_reading)) :named a0))\n(assert (! (=> (= a_declared b_declared) (= a_reading b_reading)) :named a1))\n(assert (! (and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading)) :named a2))\n(assert (! (not (and (=> (< a_declared b_declared) (< a_reading b_reading)) (=> (= a_declared b_declared) (= a_reading b_reading)) (and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading)))) :named goal))\n(check-sat)\n"

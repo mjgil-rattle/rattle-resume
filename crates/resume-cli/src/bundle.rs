@@ -217,10 +217,28 @@ fn json_decoration(out: &mut Vec<u8>, decoration: &Decoration) {
     out.extend_from_slice(b"{\"rect\":");
     json_rect(out, &decoration.rect);
     out.extend_from_slice(if decoration.circle {
-        b",\"circle\":true}"
+        b",\"circle\":true"
     } else {
-        b",\"circle\":false}"
+        b",\"circle\":false"
     });
+    if let Some(fill) = &decoration.fill {
+        out.extend_from_slice(b",\"fill\":{\"color\":");
+        json_string(out, &fill.color);
+        out.push(b'}');
+    }
+    if let Some(rule) = &decoration.rule {
+        out.extend_from_slice(b",\"rule\":{\"thickness\":");
+        json_i64(out, rule.thickness);
+        out.push(b'}');
+    }
+    if let Some(image) = &decoration.image {
+        out.extend_from_slice(b",\"image\":{\"asset\":");
+        json_string(out, &image.asset);
+        out.extend_from_slice(b",\"sha256\":");
+        json_string(out, &image.sha256);
+        out.push(b'}');
+    }
+    out.push(b'}');
 }
 
 fn json_run(out: &mut Vec<u8>, run: &Run) {
@@ -366,7 +384,27 @@ pub fn write_plan_json(dir: &Path, name: &str, plan: &Plan) -> Result<String> {
             out.extend_from_slice(b"]}");
         }
     }
-    out.extend_from_slice(b"],\"header\":[");
+    out.extend_from_slice(b"]");
+    if !plan.decorations.is_empty() {
+        out.extend_from_slice(b",\"decorations\":[");
+        for (index, page_dec) in plan.decorations.iter().enumerate() {
+            if index > 0 {
+                out.push(b',');
+            }
+            out.extend_from_slice(b"{\"pages\":[");
+            for (page_index, page) in page_dec.pages.iter().enumerate() {
+                if page_index > 0 {
+                    out.push(b',');
+                }
+                json_u64(&mut out, *page as u64);
+            }
+            out.extend_from_slice(b"],\"decoration\":");
+            json_decoration(&mut out, &page_dec.decoration);
+            out.push(b'}');
+        }
+        out.push(b']');
+    }
+    out.extend_from_slice(b",\"header\":[");
     for (index, header) in plan.header.iter().enumerate() {
         if index > 0 {
             out.push(b',');

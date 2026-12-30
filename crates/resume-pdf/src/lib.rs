@@ -219,6 +219,32 @@ fn ellipse(path: &mut PathBuilder, b: Rect) {
     );
     path.close();
 }
+fn rgb_color(color: &str) -> Result<krilla::color::rgb::Color> {
+    ensure!(
+        color.len() == 7 && color.starts_with('#'),
+        "invalid fill colour {color}"
+    );
+    let parse = |range: std::ops::Range<usize>| -> Result<u8> {
+        Ok(u8::from_str_radix(&color[range], 16).context("invalid fill colour")?)
+    };
+    Ok(krilla::color::rgb::Color::new(
+        parse(1..3)?,
+        parse(3..5)?,
+        parse(5..7)?,
+    ))
+}
+
+fn decoration_fill(d: &Decoration) -> Result<Option<krilla::paint::Fill>> {
+    if let Some(fill) = &d.fill {
+        return Ok(Some(krilla::paint::Fill {
+            paint: rgb_color(&fill.color)?.into(),
+            opacity: krilla::num::NormalizedF32::ONE,
+            rule: krilla::paint::FillRule::NonZero,
+        }));
+    }
+    Ok(None)
+}
+
 fn decorations(surface: &mut Surface<'_>, items: &[Decoration]) -> Result<()> {
     if items.is_empty() {
         return Ok(());
@@ -227,6 +253,13 @@ fn decorations(surface: &mut Surface<'_>, items: &[Decoration]) -> Result<()> {
         ArtifactType::Layout,
     )));
     for d in items {
+        if let Some(fill) = decoration_fill(d)? {
+            let mut path = PathBuilder::new();
+            path.push_rect(rect(d.rect)?);
+            surface.set_fill(Some(fill));
+            surface.draw_path(&path.finish().context("invalid decoration path")?);
+            continue;
+        }
         let mut path = PathBuilder::new();
         if d.circle {
             ellipse(&mut path, d.rect);
@@ -320,6 +353,15 @@ fn emit_with(
             .map(|r| (r, false));
         let mut links = add_links(&mut page, header_runs.chain(body_runs))?;
         let mut surface = page.surface();
+        // Page-level region decorations (fills, rules, images) are drawn first,
+        // so text sits on top of them.
+        let page_decorations: Vec<Decoration> = plan
+            .decorations
+            .iter()
+            .filter(|d| d.pages.contains(&page_index))
+            .map(|d| d.decoration.clone())
+            .collect();
+        decorations(&mut surface, &page_decorations)?;
         for h in plan.header.iter().filter(|h| h.page == page_index) {
             let mut group = TagGroup::new(Tag::P);
             for r in &h.runs {
