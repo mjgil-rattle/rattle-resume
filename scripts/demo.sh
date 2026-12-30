@@ -89,3 +89,9 @@ if [ "${GITHUB_REF_NAME:-}" = "ab-bench" ]; then
   echo "== same-runner branch A/B benchmark =="
   python3 scripts/ab_bench.py
 fi
+
+# Temporary same-runner Rattle emitter benchmark for the perf-opt branch.
+if [ "${GITHUB_REF_NAME:-}" = "perf-opt" ]; then
+  echo "== same-runner Rattle PDF emitter A/B benchmark =="
+  python3 scripts/bench_rattle_emitter_ci.py
+fi
