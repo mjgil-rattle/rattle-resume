@@ -667,3 +667,45 @@ Cost measured on this host, with `cargo-rattle` copied to
   edit→prove→fix cycle is therefore multi-hour, and the proof below was started
   at 17:13 in `/tmp/rattle-prove.log` to measure it (state recorded at the end
   of this entry).
+
+### Measured `cargo rattle prove` under qemu-user
+
+- A first run started 17:13 and reached `theorem of resume_rattle` (the longest
+  step, 6,746.6 s in the recorded native proof) but **stopped at 18:44 with
+  `cargo rattle: the theorem of resume_rattle took more than 3600 seconds`**:
+  `cargo-rattle` has a per-step timeout `_BUILD_SECONDS = 3600`
+  (`/tmp/rattle-shim/cargo-rattle-q:5414`). The recorded native proof of
+  6,746.6 s therefore cannot be reproduced by the shipping default on this host
+  even without emulation — the timeout has to be raised (patched local copy set
+  to 43,200 s; the kit itself is untouched).
+- Second run started 18:50 with the raised timeout, log `/tmp/rattle-prove2.log`.
+  State as of this entry: **running** (no verdict yet). A `cargo rattle prove`
+  verdict for the shipped sources is therefore *not* recorded by this slice.
+
+### Deferred: Rattle-lane proof paused 2026-12-30 18:54 UTC
+
+Operator decision after the measured prove run: the remaining Rattle-lane work
+(RTP-06 / RTP-19: region-tree predicates in `lib/specs/Lib.antt` +
+`lib/src/lib.rt`, RR1 region data, and a fresh accepted `cargo rattle prove`)
+is **deferred**, and the automation target `rattle-typst-parity-2` was stopped.
+
+- The second `cargo rattle prove` run (started 18:50 with `_BUILD_SECONDS`
+  raised to 43,200 s) was terminated before any verdict; the patched copy
+  `/tmp/rattle-shim/cargo-rattle-q` now has the shipping timeout restored
+  (`_BUILD_SECONDS = 3600`).
+- Reason: the prove step alone is 6,746.6 s native and multi-hour under
+  `qemu-x86_64-static`; each edit→prove→fix cycle is hours, and the new
+  predicate proofs (loop invariants / bridge lemmas in AnTT) are hand-written
+  proof terms. `pdf-rattle/docs/RATTLE-FROM-Z3.md` §2 already rules out
+  replaying Z3 proof terms in AnTT (Z3 is an untrusted oracle; the AnTT
+  kernel is the trust anchor).
+- Unblock path: resume RTP-06 / RTP-19 when the `by_z3` reconstruction tactic
+  lands in `antt-z3` (T17/T18, Lean-mediated) or `antt-z3-direct`
+  (T11–T14, native AnTT/Rattle host), so Z3 can discharge the checker's
+  preserved/bridge goals instead of agent-written proof terms. A middleware
+  slice (RR1 region data + `lib/specs/Lib.antt` + `lib/src/lib.rt` without
+  the proof) can be done without proving.
+- Frozen at: all of RTP-01 … RTP-24 except RTP-06 and RTP-19; the Z3 lane
+  (obligations, certificates, bundle verification) is complete; acceptance
+  gate is 4/9 themes passing (the 5 two-column themes fail only at the
+  single-column proved Rattle checker).
