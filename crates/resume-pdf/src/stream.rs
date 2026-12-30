@@ -291,7 +291,7 @@ fn page_runs(plan: &Plan, page: usize) -> impl Iterator<Item = &Run> {
     let body = plan
         .blocks
         .iter()
-        .filter(move |b| b.page == page)
+        .filter(move |b| b.page == page || b.repeat_pages.contains(&page))
         .flat_map(|b| {
             b.prefix
                 .iter()

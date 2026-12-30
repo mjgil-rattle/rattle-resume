@@ -185,3 +185,27 @@ generated from the same IR.
 - Blocker unchanged: the full `export`/`verify` acceptance gate needs the
   x86-64 proved checker, which cannot run on this aarch64 host (see toolchain
   table); `export-pdf` and `export-rattle` run.
+
+## RTP-08 — synchronized columns
+
+- `crates/resume-model/src/lib.rs`: `PlannedBlock.repeat_pages: Vec<usize>`
+  (serde default, skipped when empty) — pages after `page` where an identical
+  copy is drawn.
+- `crates/resume-layout/src/lib.rs`: for `Flow::Synchronized` with more than
+  one column, every column except the last (the sidebar) is repeated; a sidebar
+  block off page 0 is rejected (`synchronized sidebar column must fit on one
+  page`) so no content is dropped.
+- Renderer/audit follow the repeated pages: `resume-pdf` `lib.rs` (run
+  gathering + tagged block pass), `stream.rs::page_runs`, `resume-cli/src/
+  audit.rs::expected_text`; `bundle.rs::write_plan_json` writes `repeat_pages`
+  so `verify`'s plan round-trip preserves it. `resume-proof::validate_evidence`
+  checks repeated pages are in range and never equal `page`.
+- Test: `crates/resume-layout/tests/layout.rs::synchronized_sidebar_repeats_on_every_page`
+  (80-block main column paginates; sidebar block has `repeat_pages = 1..pages`).
+  `cargo test --release --locked` → **111 passed, 0 failed**.
+- Export: a 2-page sidebar fixture (`/tmp/sidebar2.json`, 4 copies of the work
+  bullets added to the main leaf) → `Exported PDF (73680 bytes, 2 page(s))`;
+  `pdftotext -raw` finds the sidebar line `Rust, TypeScript, Python` twice (one
+  per page); `pdftotext -layout` shows the sidebar beside the main column on
+  both pages. All 9 theme fixtures still export (1 page each, byte sizes
+  unchanged from RTP-07).

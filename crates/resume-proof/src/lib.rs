@@ -33,6 +33,16 @@ fn validate_evidence(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) 
         plan.blocks.len() == doc.blocks.len(),
         "missing or duplicated blocks"
     );
+    for b in &plan.blocks {
+        ensure!(
+            b.page < plan.pages
+                && b.repeat_pages
+                    .iter()
+                    .all(|page| *page < plan.pages && *page != b.page),
+            "{}: repeated page out of range",
+            b.id
+        );
+    }
     for (spec, b) in doc.blocks.iter().zip(&plan.blocks) {
         let size = if spec.kind == Kind::Section {
             p.heading_size

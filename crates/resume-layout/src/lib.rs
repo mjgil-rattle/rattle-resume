@@ -430,6 +430,7 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook, left: i64, right: i64) -> Re
         right: right_runs,
         markers,
         rules,
+        repeat_pages: vec![],
     })
 }
 /// Take a prepared block out, leaving an empty placeholder in its slot.
@@ -450,6 +451,7 @@ fn take_planned(prepared: &mut [PlannedBlock], idx: usize) -> PlannedBlock {
             right: vec![],
             markers: vec![],
             rules: vec![],
+            repeat_pages: vec![],
         },
     )
 }
@@ -588,10 +590,25 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
         }
         max_page = max_page.max(page);
     }
-    let blocks = placed
+    let mut blocks = placed
         .into_iter()
         .map(|b| b.context("block was not placed in any column"))
         .collect::<Result<Vec<_>>>()?;
+    // Synchronized columns: every column except the last (the sidebar) repeats
+    // its first-page content on every later page of the document. A sidebar
+    // that itself paginates would drop content, so it is rejected.
+    if regions.group.flow == Flow::Synchronized && regions.group.columns.len() > 1 {
+        for ci in 0..regions.group.columns.len() - 1 {
+            for &idx in &per_column[ci] {
+                ensure!(
+                    blocks[idx].page == 0,
+                    "{}: synchronized sidebar column must fit on one page",
+                    blocks[idx].id
+                );
+                blocks[idx].repeat_pages = (1..=max_page).collect();
+            }
+        }
+    }
     let page = max_page;
     let mut header = vec![];
     for page_num in 0..=page {

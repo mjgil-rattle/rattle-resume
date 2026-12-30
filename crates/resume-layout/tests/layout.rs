@@ -772,3 +772,39 @@ fn schema_v1_documents_keep_the_single_column_frames() {
         assert_eq!(b.region.right, p.width - p.margin);
     }
 }
+
+#[test]
+fn synchronized_sidebar_repeats_on_every_page() {
+    // Main column overflows to page 2; the sidebar block repeats there.
+    let mut doc = Document::single(Block::bullet("side", vec![Span::plain("Side")], 1));
+    for i in 0..80 {
+        doc.blocks.push(Block::bullet(
+            &format!("main-{i}"),
+            vec![Span::plain("Main column content line")],
+            1,
+        ));
+    }
+    doc.schema = 2;
+    let main_ids: Vec<String> = doc.blocks[1..].iter().map(|b| b.id.clone()).collect();
+    let main_refs: Vec<&str> = main_ids.iter().map(|s| s.as_str()).collect();
+    let mut p = Profile::default();
+    p.max_pages = 4;
+    p.repeat_header = false;
+    doc.layout = Some(LayoutNode::columns(
+        &[30, 70],
+        pt(14),
+        vec![
+            LayoutNode::leaf(&["side"]).named("sidebar"),
+            LayoutNode::leaf(&main_refs).named("main"),
+        ],
+    ));
+    let plan = layout(&doc, &p, &book()).unwrap();
+    assert!(plan.pages >= 2, "main column must paginate");
+    assert_eq!(plan.blocks[0].page, 0);
+    assert_eq!(
+        plan.blocks[0].repeat_pages,
+        (1..plan.pages).collect::<Vec<_>>()
+    );
+    // Main blocks are not repeated.
+    assert!(plan.blocks[1..].iter().all(|b| b.repeat_pages.is_empty()));
+}

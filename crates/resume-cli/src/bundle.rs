@@ -353,7 +353,18 @@ pub fn write_plan_json(dir: &Path, name: &str, plan: &Plan) -> Result<String> {
             }
             json_decoration(&mut out, rule);
         }
-        out.extend_from_slice(b"]}");
+        if block.repeat_pages.is_empty() {
+            out.extend_from_slice(b"]}");
+        } else {
+            out.extend_from_slice(b"],\"repeat_pages\":[");
+            for (index, page) in block.repeat_pages.iter().enumerate() {
+                if index > 0 {
+                    out.push(b',');
+                }
+                json_u64(&mut out, *page as u64);
+            }
+            out.extend_from_slice(b"]}");
+        }
     }
     out.extend_from_slice(b"],\"header\":[");
     for (index, header) in plan.header.iter().enumerate() {

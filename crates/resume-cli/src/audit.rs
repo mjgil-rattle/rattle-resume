@@ -28,7 +28,7 @@ pub fn expected_text(doc: &Document, p: &Profile, plan: &Plan) -> String {
             .blocks
             .iter()
             .zip(&plan.blocks)
-            .filter(|(_, b)| b.page == page)
+            .filter(|(_, b)| b.page == page || b.repeat_pages.contains(&page))
         {
             if spec.label.is_empty() {
                 push_normalized(&mut expected, &text(&spec.spans));

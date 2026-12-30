@@ -563,6 +563,10 @@ pub struct PlannedBlock {
     pub right: Vec<Run>,
     pub markers: Vec<Decoration>,
     pub rules: Vec<Decoration>,
+    /// Pages after `page` where an identical copy of this block is drawn
+    /// (a `synchronized` column repeats on every following page).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeat_pages: Vec<usize>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

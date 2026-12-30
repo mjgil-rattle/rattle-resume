@@ -310,7 +310,7 @@ fn emit_with(
         let body_runs = plan
             .blocks
             .iter()
-            .filter(|b| b.page == page_index)
+            .filter(|b| b.page == page_index || b.repeat_pages.contains(&page_index))
             .flat_map(|b| {
                 b.prefix
                     .iter()
@@ -343,7 +343,7 @@ fn emit_with(
             .blocks
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.page == page_index)
+            .filter(|(_, b)| b.page == page_index || b.repeat_pages.contains(&page_index))
         {
             let spec = &accepted.document().blocks[index];
             let mut group = if spec.kind == Kind::Section {
