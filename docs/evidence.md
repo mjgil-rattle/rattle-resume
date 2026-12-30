@@ -308,3 +308,7 @@ generated from the same IR.
 - Test `decoration_contained_accepts_the_sidebar_fill_and_rejects_an_escaping_fill`.
   `cargo test --release --locked` → **116 passed, 0 failed**;
   `scripts/reading_order_audit.py` → 9 rows, 0 failed; baselines regenerated.
+
+- Refactor (line budget): pagination helpers and decoration resolution moved
+  out of `crates/resume-layout/src/lib.rs` into `crates/resume-layout/src/paginate.rs`
+  (`lib.rs` 742 lines, `paginate.rs` 144 lines; both < 800).
