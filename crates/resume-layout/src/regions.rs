@@ -55,6 +55,9 @@ pub struct Group {
 pub struct Regions {
     /// Fixed band height above the flow (sum of all `bleed` bands).
     pub band_height: i64,
+    /// Blocks laid out inside the fixed band, above the flow. Their frame
+    /// spans the page margins; they do not paginate.
+    pub band: Vec<Column>,
     pub group: Group,
     /// Named region frames for decorations: name -> horizontal frame.
     pub named: Vec<(String, Frame)>,
@@ -107,6 +110,7 @@ pub fn resolve(doc: &Document, p: &Profile) -> Result<Regions> {
     };
     let mut out = Regions {
         band_height: 0,
+        band: vec![],
         group: Group {
             flow: Flow::Flowing,
             columns: vec![],
@@ -118,7 +122,18 @@ pub fn resolve(doc: &Document, p: &Profile) -> Result<Regions> {
         right: p.width - p.margin,
     };
     let mut seen_group = false;
-    resolve_stack(&root, root_frame, p, &mut out, &mut seen_group, true)?;
+    if root.kind == NodeKind::Stack {
+        resolve_stack(&root, root_frame, p, &mut out, &mut seen_group, true)?;
+    } else {
+        // A non-stack root (columns/row/grid/bleed/blocks) behaves as the sole
+        // child of an implicit root stack.
+        let wrapper = LayoutNode {
+            kind: NodeKind::Stack,
+            children: vec![root.clone()],
+            ..LayoutNode::default()
+        };
+        resolve_stack(&wrapper, root_frame, p, &mut out, &mut seen_group, true)?;
+    }
     ensure!(
         !out.group.columns.is_empty(),
         "layout has no flow columns"
@@ -153,6 +168,10 @@ fn resolve_stack(
                     left: 0,
                     right: p.width,
                 };
+                let text_frame = Frame {
+                    left: p.margin,
+                    right: p.width - p.margin,
+                };
                 let inner = &child.children[0];
                 ensure!(
                     inner.kind == NodeKind::Stack || inner.kind == NodeKind::Blocks,
@@ -161,12 +180,15 @@ fn resolve_stack(
                 if let Some(name) = &child.name {
                     out.named.push((name.clone(), band_frame));
                 }
-                let mut band_seen = false;
-                // Band content does not paginate; it is laid out in the band.
-                collect_fixed(inner, band_frame, p, out, &mut band_seen)?;
+                // Band content does not paginate; it is laid out in the band,
+                // inside the page margins.
+                collect_fixed(inner, text_frame, p, out)?;
             }
             NodeKind::Columns | NodeKind::Row | NodeKind::Grid => {
-                ensure!(root, "a column group must be a direct child of the root stack");
+                ensure!(
+                    root,
+                    "a column group must be at the root (directly or inside a root stack)"
+                );
                 ensure!(!*seen_group, "at most one column group per document");
                 *seen_group = true;
                 let flow = child.flow.unwrap_or(Flow::Synchronized);
@@ -205,11 +227,9 @@ fn resolve_stack(
                 out.group = Group { flow, columns };
             }
             NodeKind::Stack => {
-                ensure!(
-                    root || true,
-                    "nested stack"
-                );
-                resolve_stack(child, frame, p, out, seen_group, false)?;
+                // A stack under a root-level stack keeps the root frame, so the
+                // enclosing column group is still at root level.
+                resolve_stack(child, frame, p, out, seen_group, root)?;
             }
             NodeKind::Blocks => {
                 if *seen_group {
@@ -257,15 +277,14 @@ fn resolve_stack(
     Ok(())
 }
 
-/// Band content: blocks leaves or stacks of them, resolving to columns inside
-/// the band. These are collected into the same group columns as the flow only
-/// when the document has no other flow.
+/// Band content: blocks leaves or stacks of them, resolving to a band column
+/// spanning the page margins. Band blocks are fixed above the flow and never
+/// paginate.
 fn collect_fixed(
     node: &LayoutNode,
     frame: Frame,
-    _p: &Profile,
+    p: &Profile,
     out: &mut Regions,
-    seen: &mut bool,
 ) -> Result<()> {
     match node.kind {
         NodeKind::Blocks => {
@@ -273,26 +292,34 @@ fn collect_fixed(
             if let Some(name) = &name {
                 out.named.push((name.clone(), frame));
             }
-            if out.group.columns.is_empty() {
-                out.group = Group {
-                    flow: Flow::Flowing,
-                    columns: vec![Column {
-                        name,
-                        left: frame.left,
-                        right: frame.right,
-                        ids: node.ids.clone(),
-                    }],
-                };
-                *seen = true;
-            } else {
-                out.group.columns[0].ids.extend(node.ids.iter().cloned());
-            }
+            out.band.push(Column {
+                name,
+                left: frame.left,
+                right: frame.right,
+                ids: node.ids.clone(),
+            });
         }
-        _ => {
+        NodeKind::Stack => {
             for child in &node.children {
-                collect_fixed(child, frame, _p, out, seen)?;
+                collect_fixed(child, frame, p, out)?;
             }
         }
+        NodeKind::Columns | NodeKind::Row | NodeKind::Grid => {
+            let weights = weights_for(node);
+            let gutter = node.gutter.unwrap_or(0);
+            let frames = split_columns(frame.left, frame.right, &weights, gutter);
+            let per_row = frames.len();
+            for (i, child) in node.children.iter().enumerate() {
+                let (left, right) = frames[i % per_row];
+                collect_fixed(child, Frame { left, right }, p, out)?;
+            }
+        }
+        NodeKind::Overlay => {
+            for child in &node.children {
+                collect_fixed(child, frame, p, out)?;
+            }
+        }
+        NodeKind::Bleed => bail!("bleed cannot nest inside a bleed band"),
     }
     Ok(())
 }

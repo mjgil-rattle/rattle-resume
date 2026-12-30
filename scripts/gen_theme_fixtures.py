@@ -111,6 +111,53 @@ def bleed_header_layout(rows, body_children, band_height_pt=54):
     ])
 
 
+NARROW_SIDEBAR_TEXT = {
+    "skill-1": "Rust, TypeScript, Python",
+    "skill-2": "PDF generation, font shaping",
+    "skill-3": "Cargo, Git, Docker, CI",
+    "skill-4": "React, HTML, JSON Schema",
+    "oss-1": "rattle-resume layout checker",
+    "oss-2": "Starter templates and CLI tools",
+}
+
+
+def narrow_sidebar(blocks):
+    """Shorten sidebar bullets so they fit a 25–35% column without shrinking.
+
+    The policy forbids silent shrink, so theme fixtures carry sidebar text
+    sized for their declared column width.
+    """
+    for b in blocks:
+        text = NARROW_SIDEBAR_TEXT.get(b["id"])
+        if text is not None:
+            b["spans"] = [{"text": text}]
+            b["label"] = []
+    return blocks
+
+
+NARROW_MAIN_TEXT = {
+    "edu-cert": "Professional Engineer License | Jan. 2024",
+    "edu-honors": "Example Honors Program | Aug 2018 – May 2022 | GPA 3.9",
+    "work-1-b1": "Deterministic layout and PDF export pipelines in Rust.",
+    "work-1-b2": "Byte-reproducible output across platforms and releases.",
+    "work-1-b3": "Cut document generation from seconds to milliseconds.",
+    "work-2-b1": "Formal verification harness for layout predicates.",
+    "work-2-b2": "Property-based tests and unsat-core proof certificates.",
+    "work-2-b3": "Continuous integration for release-mode export gates.",
+    "work-3-b1": "Built a text shaping pipeline over HarfRust and Krilla.",
+    "work-3-b2": "Reduced bundle serialization time by half.",
+}
+
+
+def narrow_main(blocks):
+    """Shorten main-column text so it fits a 65–75% column without shrinking."""
+    for b in blocks:
+        text = NARROW_MAIN_TEXT.get(b["id"])
+        if text is not None and b["kind"] in ("bullet", "compact"):
+            b["spans"] = [{"text": text}]
+    return blocks
+
+
 def fix_keep_next(blocks):
     """The last block may not keep next; a section must keep next."""
     for i, b in enumerate(blocks):
@@ -120,12 +167,21 @@ def fix_keep_next(blocks):
     return blocks
 
 
+def has_columns(node):
+    if node.get("kind") in ("columns", "row", "grid"):
+        return True
+    return any(has_columns(c) for c in node.get("children", []))
+
+
 def make_document(name, blocks_ids, layout, prof, *, header=None, source=None):
     raw_blocks, raw_header = base_blocks()
     blocks = ordered_blocks(raw_blocks, blocks_ids)
     # strip optional page_group to keep fixtures simple and valid
     for b in blocks:
         b.pop("page_group", None)
+    if has_columns(layout):
+        narrow_sidebar(blocks)
+        narrow_main(blocks)
     fix_keep_next(blocks)
     doc = {
         "schema": 2,

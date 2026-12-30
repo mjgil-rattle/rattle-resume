@@ -733,3 +733,42 @@ fn no_header_produces_no_header_lines() {
         Profile::default().body_top(false, 0) + pt(10)
     );
 }
+
+#[test]
+fn region_tree_places_columns_side_by_side() {
+    // Two blocks in a 50/50 synchronized column tree: the second block must
+    // start at the second column's left edge, on the same baseline.
+    let mut doc = Document::single(Block::bullet("a", vec![Span::plain("Left")], 1));
+    doc.blocks.push(Block::bullet("b", vec![Span::plain("Right")], 1));
+    doc.schema = 2;
+    doc.layout = Some(LayoutNode::columns(
+        &[1, 1],
+        0,
+        vec![
+            LayoutNode::leaf(&["a"]).named("left"),
+            LayoutNode::leaf(&["b"]).named("right"),
+        ],
+    ));
+    let p = Profile::default();
+    let plan = layout(&doc, &p, &book()).unwrap();
+    let mid = (p.margin + (p.width - p.margin)) / 2;
+    assert_eq!(plan.blocks[0].region.right, mid);
+    assert_eq!(plan.blocks[1].region.left, mid);
+    assert_eq!(
+        plan.blocks[0].lines[0].baseline,
+        plan.blocks[1].lines[0].baseline
+    );
+    assert_eq!(plan.pages, 1);
+}
+
+#[test]
+fn schema_v1_documents_keep_the_single_column_frames() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/resume.json")).unwrap();
+    let p = Profile::default();
+    let plan = layout(&doc, &p, &book()).unwrap();
+    for b in &plan.blocks {
+        assert_eq!(b.region.left, p.margin);
+        assert_eq!(b.region.right, p.width - p.margin);
+    }
+}

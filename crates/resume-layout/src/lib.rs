@@ -29,12 +29,13 @@ fn fragments(
     x: i64,
     right: i64,
     size: i64,
+    left: i64,
 ) -> Result<Vec<(usize, usize, Vec<Run>)>> {
     let body = text(&b.spans);
     let make = |start, end| book.runs_range(&b.spans, start, end, size, x, 0);
     if b.required_breaks.is_empty() && b.min_lines <= 1 {
         let runs = make(0, body.len())?;
-        if fits(&runs, p.margin, right) {
+        if fits(&runs, left, right) {
             return Ok(vec![(0, body.len(), runs)]);
         }
     }
@@ -85,7 +86,7 @@ fn fragments(
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 let at = candidates[mid];
-                let first = probe(&mut first_cache, mid, &make, 0, at, p.margin, right)?;
+                let first = probe(&mut first_cache, mid, &make, 0, at, left, right)?;
                 if first.fits {
                     lo = mid + 1;
                 } else {
@@ -104,7 +105,7 @@ fn fragments(
                     &make,
                     at + 1,
                     body.len(),
-                    p.margin,
+                    left,
                     right,
                 )?;
                 if second.fits {
@@ -120,14 +121,14 @@ fn fragments(
                 while lo < hi {
                     let mid = (lo + hi) / 2;
                     let at = candidates[mid];
-                    let first = probe(&mut first_cache, mid, &make, 0, at, p.margin, right)?;
+                    let first = probe(&mut first_cache, mid, &make, 0, at, left, right)?;
                     let second = probe(
                         &mut second_cache,
                         mid,
                         &make,
                         at + 1,
                         body.len(),
-                        p.margin,
+                        left,
                         right,
                     )?;
                     if first.width >= second.width {
@@ -146,14 +147,14 @@ fn fragments(
                 }
                 for idx in indices {
                     let at = candidates[idx];
-                    let first = probe(&mut first_cache, idx, &make, 0, at, p.margin, right)?;
+                    let first = probe(&mut first_cache, idx, &make, 0, at, left, right)?;
                     let second = probe(
                         &mut second_cache,
                         idx,
                         &make,
                         at + 1,
                         body.len(),
-                        p.margin,
+                        left,
                         right,
                     )?;
                     if !first.fits || !second.fits {
@@ -178,11 +179,11 @@ fn fragments(
                     break;
                 }
                 let first = make(0, at)?;
-                if !fits(&first, p.margin, right) {
+                if !fits(&first, left, right) {
                     continue;
                 }
                 let second = make(at + 1, body.len())?;
-                if !fits(&second, p.margin, right) {
+                if !fits(&second, left, right) {
                     continue;
                 }
                 let cost = (width(&first) - width(&second)).abs();
@@ -231,7 +232,7 @@ fn fragments(
             }
             Ok(None)
         }
-        if let Some(lines) = solve(0, &body, &endpoints, b, &make, p.margin, right, b.max_lines)? {
+        if let Some(lines) = solve(0, &body, &endpoints, b, &make, left, right, b.max_lines)? {
             return Ok(lines);
         }
     }
@@ -244,9 +245,7 @@ fn fragments(
     )
 }
 
-fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
-    let left = p.margin;
-    let right = p.width - p.margin;
+fn prepare(b: &Block, p: &Profile, book: &FontBook, left: i64, right: i64) -> Result<PlannedBlock> {
     let size = if b.kind == Kind::Section {
         p.heading_size
     } else {
@@ -279,7 +278,7 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
     let body_len: usize = b.spans.iter().map(|s| s.text.len()).sum();
     let mut lines = if b.kind == Kind::Row || b.kind == Kind::Compact || b.kind == Kind::Section {
         let runs = book.runs(&b.spans, size, x, baseline)?;
-        ensure!(fits(&runs,p.margin,right), "{}: single-line row does not fit: origin {:.3}, advance end {:.3}, ink [{:.3}, {:.3}], allowed right {:.3} pt",b.id,x as f64/GRID as f64,(x+width(&runs)) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.left).min().unwrap_or(x) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.right).max().unwrap_or(x) as f64/GRID as f64,right as f64/GRID as f64);
+        ensure!(fits(&runs,left,right), "{}: single-line row does not fit: origin {:.3}, advance end {:.3}, ink [{:.3}, {:.3}], allowed right {:.3} pt",b.id,x as f64/GRID as f64,(x+width(&runs)) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.left).min().unwrap_or(x) as f64/GRID as f64,runs.iter().flat_map(run_bounds).map(|b|b.right).max().unwrap_or(x) as f64/GRID as f64,right as f64/GRID as f64);
         vec![Line {
             start: 0,
             end: body_len,
@@ -288,7 +287,7 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
             runs,
         }]
     } else {
-        fragments(b, book, p, x, right, size)?
+        fragments(b, book, p, x, right, size, left)?
             .into_iter()
             .enumerate()
             .map(|(i, (start, end, mut runs))| {
@@ -392,9 +391,9 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         let y = last + p.rule_offset;
         rules.push(Decoration {
             rect: Rect {
-                left: p.edge_left(),
+                left: left + p.left_inset,
                 top: y,
-                right: p.edge_right(),
+                right: right - p.right_inset,
                 bottom: y + p.rule_thickness,
             },
             circle: false,
@@ -433,6 +432,28 @@ fn prepare(b: &Block, p: &Profile, book: &FontBook) -> Result<PlannedBlock> {
         rules,
     })
 }
+/// Take a prepared block out, leaving an empty placeholder in its slot.
+fn take_planned(prepared: &mut [PlannedBlock], idx: usize) -> PlannedBlock {
+    std::mem::replace(
+        &mut prepared[idx],
+        PlannedBlock {
+            id: String::new(),
+            page: 0,
+            region: Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
+            lines: vec![],
+            prefix: vec![],
+            right: vec![],
+            markers: vec![],
+            rules: vec![],
+        },
+    )
+}
+
 fn translate(b: &mut PlannedBlock, dy: i64, page: usize) {
     b.page = page;
     b.region.top += dy;
@@ -454,48 +475,124 @@ fn translate(b: &mut PlannedBlock, dy: i64, page: usize) {
 pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
     doc.validate()?;
     p.validate()?;
-    let mut blocks = doc
+    let regions = resolve(doc, p)?;
+    // Every block belongs to exactly one column; `resolve` lists ids per column
+    // in declared reading order and `validate_layout` has already proved the
+    // union is every block exactly once. Band columns are fixed above the flow.
+    let mut col_of = vec![usize::MAX; doc.blocks.len()];
+    let mut per_column: Vec<Vec<usize>> = vec![vec![]; regions.group.columns.len()];
+    let index_of: std::collections::HashMap<&str, usize> = doc
         .blocks
         .iter()
-        .map(|b| prepare(b, p, book).with_context(|| format!("planning {}", b.id)))
-        .collect::<Result<Vec<_>>>()?;
-    let mut page = 0;
-    let mut y = p.body_top(!doc.header.is_empty(), 0);
-    let mut i = 0;
-    while i < blocks.len() {
-        let mut end = i;
-        while end + 1 < blocks.len()
-            && (doc.blocks[end].keep_next
-                || doc.blocks[end]
-                    .page_group
-                    .as_ref()
-                    .is_some_and(|group| doc.blocks[end + 1].page_group.as_ref() == Some(group)))
-        {
-            end += 1;
+        .enumerate()
+        .map(|(i, b)| (b.id.as_str(), i))
+        .collect();
+    let mut frame_of: Vec<(i64, i64)> = vec![(0, 0); doc.blocks.len()];
+    let mut band_indices: Vec<usize> = vec![];
+    for column in &regions.band {
+        for id in &column.ids {
+            let idx = *index_of
+                .get(id.as_str())
+                .with_context(|| format!("layout references unknown block {id}"))?;
+            ensure!(col_of[idx] == usize::MAX, "block {id} appears in two columns");
+            col_of[idx] = usize::MAX - 1;
+            frame_of[idx] = (column.left, column.right);
+            band_indices.push(idx);
         }
-        let height: i64 = blocks[i..=end].iter().map(|b| b.region.bottom).sum();
-        if y + height > p.height - p.vmargin() {
-            page += 1;
-            y = p.body_top(!doc.header.is_empty(), page);
-        }
-        ensure!(
-            y + height <= p.height - p.vmargin(),
-            "{}: kept group is taller than usable page",
-            blocks[i].id
-        );
-        ensure!(
-            page < p.max_pages,
-            "{}: page budget {} exceeded; no accepted layout found",
-            blocks[i].id,
-            p.max_pages
-        );
-        for block in &mut blocks[i..=end] {
-            let h = block.region.bottom;
-            translate(block, y, page);
-            y += h;
-        }
-        i = end + 1;
     }
+    for (ci, column) in regions.group.columns.iter().enumerate() {
+        for id in &column.ids {
+            let idx = *index_of
+                .get(id.as_str())
+                .with_context(|| format!("layout references unknown block {id}"))?;
+            ensure!(col_of[idx] == usize::MAX, "block {id} appears in two columns");
+            col_of[idx] = ci;
+            frame_of[idx] = (column.left, column.right);
+            per_column[ci].push(idx);
+        }
+    }
+    ensure!(
+        col_of.iter().all(|c| *c != usize::MAX),
+        "layout does not place every block"
+    );
+    let mut prepared = Vec::with_capacity(doc.blocks.len());
+    for (idx, b) in doc.blocks.iter().enumerate() {
+        let (left, right) = frame_of[idx];
+        prepared.push(
+            prepare(b, p, book, left, right)
+                .with_context(|| format!("planning {}", b.id))?,
+        );
+    }
+    let mut placed: Vec<Option<PlannedBlock>> = vec![None; doc.blocks.len()];
+    let band_height = regions.band_height;
+    // Place the fixed band content first, stacked from the page top.
+    let mut band_y = 0i64;
+    for idx in &band_indices {
+        let h = prepared[*idx].region.bottom;
+        let mut block = take_planned(&mut prepared, *idx);
+        translate(&mut block, band_y, 0);
+        band_y += h;
+        placed[*idx] = Some(block);
+    }
+    ensure!(
+        band_y <= band_height,
+        "bleed band content is {:.2} pt tall but the band is {:.2} pt",
+        band_y as f64 / GRID as f64,
+        band_height as f64 / GRID as f64
+    );
+    let mut max_page = 0usize;
+    for indices in per_column.iter() {
+        let mut page = 0usize;
+        let mut y = p.body_top(!doc.header.is_empty(), 0) + band_height;
+        let mut i = 0;
+        while i < indices.len() {
+            let mut end = i;
+            while end + 1 < indices.len()
+                && (doc.blocks[indices[end]].keep_next
+                    || doc.blocks[indices[end]]
+                        .page_group
+                        .as_ref()
+                        .is_some_and(|group| {
+                            doc.blocks[indices[end + 1]].page_group.as_ref() == Some(group)
+                        }))
+            {
+                end += 1;
+            }
+            let height: i64 = indices[i..=end]
+                .iter()
+                .map(|idx| prepared[*idx].region.bottom)
+                .sum();
+            if y + height > p.height - p.vmargin() {
+                page += 1;
+                y = p.body_top(!doc.header.is_empty(), page);
+            }
+            ensure!(
+                y + height <= p.height - p.vmargin(),
+                "{}: kept group is taller than usable page",
+                prepared[indices[i]].id
+            );
+            ensure!(
+                page < p.max_pages,
+                "{}: page budget {} exceeded; no accepted layout found",
+                prepared[indices[i]].id,
+                p.max_pages
+            );
+            for idx in &indices[i..=end] {
+                let h = prepared[*idx].region.bottom;
+                let mut block = take_planned(&mut prepared, *idx);
+                translate(&mut block, y, page);
+                placed[*idx] = Some(block);
+                y += h;
+            }
+            i = end + 1;
+        }
+        max_page = max_page.max(page);
+    }
+    let blocks = placed
+        .into_iter()
+        .map(|b| b.context("block was not placed in any column"))
+        .collect::<Result<Vec<_>>>()?;
+    let page = max_page;
     let mut header = vec![];
     for page_num in 0..=page {
         if page_num > 0 && !p.repeat_header {
@@ -515,7 +612,7 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
                 } else {
                     p.body_size
                 };
-                let baseline = p.header_y() + line as i64 * p.header_leading;
+                let baseline = band_height + p.header_y() + line as i64 * p.header_leading;
                 let mut runs = book.runs(spans, size, 0, baseline)?;
                 let w = width(&runs);
                 let x = match cell {
@@ -529,8 +626,8 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
                 let region = Rect {
                     left: edges[cell],
                     right: edges[cell + 1],
-                    top: p.vmargin(),
-                    bottom: p.vmargin() + p.header_height,
+                    top: band_height + p.vmargin(),
+                    bottom: band_height + p.vmargin() + p.header_height,
                 };
                 ensure!(
                     fits(&runs, region.left, region.right)
@@ -549,8 +646,8 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
                                 rect: Rect {
                                     left: p.edge_left(),
                                     right: p.edge_right(),
-                                    top: y - p.header_rule_thickness / 2,
-                                    bottom: y - p.header_rule_thickness / 2
+                                    top: band_height + y - p.header_rule_thickness / 2,
+                                    bottom: band_height + y - p.header_rule_thickness / 2
                                         + p.header_rule_thickness,
                                 },
                                 circle: false,

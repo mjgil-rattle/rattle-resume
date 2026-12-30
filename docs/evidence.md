@@ -151,3 +151,37 @@ generated from the same IR.
   and regenerating that record requires `cargo rattle prove`. The Z3 lane is
   proved and verified; the Rattle lane proof + `Lib.antt` merge are **blocked**
   on a host that can run `cargo rattle`.
+
+## RTP-07 — render the region tree
+
+- `crates/resume-layout/src/lib.rs`: `layout()` now calls `regions::resolve`
+  and prepares each block inside its column frame (`prepare(b, p, book, left,
+  right)`); column frames come from the resolved `Regions.group.columns`, band
+  leaves from `Regions.band`. Section rules span `left + left_inset ..
+  right - right_inset` (identical to `edge_left()/edge_right()` for the v1
+  single column).
+- `crates/resume-layout/src/regions.rs`: allow a column group inside a
+  root-level stack (deedy/modern-deedy), a non-stack root, and split bleed-band
+  content out of the flow: `Regions.band` holds fixed band columns spanning the
+  page margins; the band is stacked from page top and the flow (header included)
+  shifts down by `band_height` on page 1 only.
+- `scripts/gen_theme_fixtures.py`: two-column fixtures carry sidebar/main text
+  sized for their declared column width (`NARROW_SIDEBAR_TEXT`,
+  `NARROW_MAIN_TEXT`) so nothing is shrunk or dropped (policy: body >= 10 pt,
+  margins >= 0.5 in).
+- Tests: `crates/resume-layout/tests/layout.rs`
+  `region_tree_places_columns_side_by_side` (two 50/50 columns share a baseline,
+  split at the page midpoint) and `schema_v1_documents_keep_the_single_column_frames`.
+  `cargo test --release --locked -p resume-layout` → **29 passed**.
+  Full suite → **110 passed** (same 2 prebuilt-checker skips as recorded above).
+- Export: `export-pdf` succeeds for all 9 theme fixtures (1 page each):
+  `classic 52067 B, moderncv 47269 B, sb2nov 51941 B, engineering 47678 B,
+  deedy 47254 B, modern-deedy 47286 B, sidebar 47252 B, compact 51948 B,
+  academic 47738 B`. `pdftotext -layout` of sidebar shows the sidebar column on
+  the left and the main column on the right, the band above the flow for deedy.
+- Baselines refreshed: `python3 scripts/theme_baseline.py` →
+  `docs/typst-parity/baselines.json` 9 rows (`page_count` 1 for all 9;
+  reading orders 37–43 words).
+- Blocker unchanged: the full `export`/`verify` acceptance gate needs the
+  x86-64 proved checker, which cannot run on this aarch64 host (see toolchain
+  table); `export-pdf` and `export-rattle` run.
