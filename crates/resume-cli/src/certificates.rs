@@ -7,7 +7,7 @@
 //! z3-proof-engine's `verify_certificate` (a different Z3 strategy plus the
 //! unsat-core subset re-check) — a tampered certificate is rejected.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use std::path::{Path, PathBuf};
 
 /// The six predicate certificates, compiled into the binary so a bundle's
@@ -88,11 +88,7 @@ print("valid" if res.get("valid") else "invalid")
         .arg(record)
         .env(
             "PYTHONPATH",
-            format!(
-                "{}:{}",
-                engine.display(),
-                engine.join(".z3lib").display()
-            ),
+            format!("{}:{}", engine.display(), engine.join(".z3lib").display()),
         )
         .output()
         .with_context(|| format!("run z3-proof-engine verifier for {name}"))?;
@@ -139,10 +135,8 @@ mod tests {
 
     #[test]
     fn bundled_certificates_reverify_and_a_tampered_one_is_rejected() {
-        let dir = std::env::temp_dir().join(format!(
-            "rattle-resume-certificates-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-resume-certificates-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let artifacts = write_into(&dir).unwrap();
         assert_eq!(artifacts.len(), CERTIFICATES.len());

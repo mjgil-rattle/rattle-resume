@@ -352,7 +352,7 @@ fn audit_structure(pdf: &Document, plan: &Plan) -> Result<()> {
             };
             let embedded = [b"FontFile".as_slice(), b"FontFile2", b"FontFile3"]
                 .iter()
-                .any(|key| descriptor.get(*key).is_ok());
+                .any(|key| descriptor.get(key).is_ok());
             ensure!(embedded, "PDF font is not embedded");
         }
     }

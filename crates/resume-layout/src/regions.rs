@@ -144,10 +144,7 @@ pub fn resolve(doc: &Document, p: &Profile) -> Result<Regions> {
         };
         resolve_stack(&wrapper, root_frame, p, &mut out, &mut seen_group, true)?;
     }
-    ensure!(
-        !out.group.columns.is_empty(),
-        "layout has no flow columns"
-    );
+    ensure!(!out.group.columns.is_empty(), "layout has no flow columns");
     Ok(out)
 }
 
@@ -162,7 +159,10 @@ fn resolve_stack(
     for child in &node.children {
         match child.kind {
             NodeKind::Bleed => {
-                ensure!(root, "bleed bands must be direct children of the root stack");
+                ensure!(
+                    root,
+                    "bleed bands must be direct children of the root stack"
+                );
                 ensure!(!*seen_group, "bleed bands must precede the column flow");
                 let height = child.height.unwrap_or(0);
                 ensure!(
@@ -188,7 +188,11 @@ fn resolve_stack(
                     "bleed band takes a stack or blocks leaf"
                 );
                 if let Some(name) = &child.name {
-                    out.named.push(NamedRegion { name: name.clone(), frame: band_frame, band: true });
+                    out.named.push(NamedRegion {
+                        name: name.clone(),
+                        frame: band_frame,
+                        band: true,
+                    });
                 }
                 // Band content does not paginate; it is laid out in the band,
                 // inside the page margins.
@@ -210,7 +214,11 @@ fn resolve_stack(
                 let weights = weights_for(child);
                 let gutter = child.gutter.unwrap_or(0);
                 if let Some(name) = &child.name {
-                    out.named.push(NamedRegion { name: name.clone(), frame, band: false });
+                    out.named.push(NamedRegion {
+                        name: name.clone(),
+                        frame,
+                        band: false,
+                    });
                 }
                 let frames = split_columns(frame.left, frame.right, &weights, gutter);
                 let per_row = frames.len();
@@ -230,7 +238,11 @@ fn resolve_stack(
                     if let Some(name) = &cell.name {
                         // A named cell is that column's region name.
                         columns[slot].name = Some(name.clone());
-                        out.named.push(NamedRegion { name: name.clone(), frame: cell_frame, band: false });
+                        out.named.push(NamedRegion {
+                            name: name.clone(),
+                            frame: cell_frame,
+                            band: false,
+                        });
                     }
                     collect_column(cell, cell_frame, p, out, &mut columns[slot].ids)?;
                 }
@@ -248,7 +260,11 @@ fn resolve_stack(
                 *seen_group = true;
                 let name = child.name.clone();
                 if let Some(name) = &name {
-                    out.named.push(NamedRegion { name: name.clone(), frame, band: false });
+                    out.named.push(NamedRegion {
+                        name: name.clone(),
+                        frame,
+                        band: false,
+                    });
                 }
                 let mut ids = vec![];
                 for id in &child.ids {
@@ -269,15 +285,16 @@ fn resolve_stack(
                     root,
                     "overlay is only supported as a direct child of the root stack"
                 );
-                ensure!(
-                    !*seen_group,
-                    "overlay leaves must precede the column flow"
-                );
+                ensure!(!*seen_group, "overlay leaves must precede the column flow");
                 // Overlay leaves are page-absolute; they are resolved later by
                 // the planner. Nothing to do here beyond recording names.
                 for child in &child.children {
                     if let Some(name) = &child.name {
-                        out.named.push(NamedRegion { name: name.clone(), frame, band: false });
+                        out.named.push(NamedRegion {
+                            name: name.clone(),
+                            frame,
+                            band: false,
+                        });
                     }
                 }
                 let _ = p;
@@ -290,17 +307,16 @@ fn resolve_stack(
 /// Band content: blocks leaves or stacks of them, resolving to a band column
 /// spanning the page margins. Band blocks are fixed above the flow and never
 /// paginate.
-fn collect_fixed(
-    node: &LayoutNode,
-    frame: Frame,
-    p: &Profile,
-    out: &mut Regions,
-) -> Result<()> {
+fn collect_fixed(node: &LayoutNode, frame: Frame, p: &Profile, out: &mut Regions) -> Result<()> {
     match node.kind {
         NodeKind::Blocks => {
             let name = node.name.clone();
             if let Some(name) = &name {
-                out.named.push(NamedRegion { name: name.clone(), frame, band: true });
+                out.named.push(NamedRegion {
+                    name: name.clone(),
+                    frame,
+                    band: true,
+                });
             }
             out.band.push(Column {
                 name,
@@ -345,7 +361,11 @@ fn collect_column(
     match node.kind {
         NodeKind::Blocks => {
             if let Some(name) = &node.name {
-                out.named.push(NamedRegion { name: name.clone(), frame, band: false });
+                out.named.push(NamedRegion {
+                    name: name.clone(),
+                    frame,
+                    band: false,
+                });
             }
             ids.extend(node.ids.iter().cloned());
         }
@@ -361,13 +381,7 @@ fn collect_column(
             let per_row = frames.len();
             for (i, child) in node.children.iter().enumerate() {
                 let (left, right) = frames[i % per_row];
-                collect_column(
-                    child,
-                    Frame { left, right },
-                    p,
-                    out,
-                    ids,
-                )?;
+                collect_column(child, Frame { left, right }, p, out, ids)?;
             }
         }
         NodeKind::Overlay => {

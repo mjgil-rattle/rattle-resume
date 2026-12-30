@@ -1,7 +1,7 @@
 //! Versioned semantic input and immutable layout data. All geometry is 1/4096 PDF pt.
 mod layout;
-pub use layout::*;
 use anyhow::{bail, ensure, Result};
+pub use layout::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -646,15 +646,18 @@ impl RegionDecoration {
                 ensure!(
                     !asset.is_empty()
                         && asset.len() <= 128
-                        && asset
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || c == b'.' || c == b'-' || c == b'_')
+                        && asset.bytes().all(|c| c.is_ascii_alphanumeric()
+                            || c == b'.'
+                            || c == b'-'
+                            || c == b'_')
                         && !asset.contains(".."),
                     "invalid image asset name"
                 );
                 ensure!(
                     sha256.len() == 64
-                        && sha256.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+                        && sha256
+                            .bytes()
+                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
                     "image sha256 must be 64 lowercase hex digits"
                 );
                 Ok(())

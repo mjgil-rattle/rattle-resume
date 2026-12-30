@@ -587,14 +587,44 @@ fn layout_tree_accepts_a_valid_two_column_tree() {
 fn layout_tree_rejects_unknown_ids_missing_ids_and_duplicates() {
     let mut doc = layout_doc(&["a", "b"]);
     // id order must equal document order
-    doc.layout = Some(two_columns(&["b"], &["a"], &[50, 50], 0, Flow::Synchronized));
-    assert!(doc.validate().unwrap_err().to_string().contains("document order"));
+    doc.layout = Some(two_columns(
+        &["b"],
+        &["a"],
+        &[50, 50],
+        0,
+        Flow::Synchronized,
+    ));
+    assert!(doc
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("document order"));
     // unknown id
-    doc.layout = Some(two_columns(&["a"], &["b", "zzz"], &[50, 50], 0, Flow::Synchronized));
-    assert!(doc.validate().unwrap_err().to_string().contains("unknown block id"));
+    doc.layout = Some(two_columns(
+        &["a"],
+        &["b", "zzz"],
+        &[50, 50],
+        0,
+        Flow::Synchronized,
+    ));
+    assert!(doc
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("unknown block id"));
     // a block in two leaves
-    doc.layout = Some(two_columns(&["a"], &["a", "b"], &[50, 50], 0, Flow::Synchronized));
-    assert!(doc.validate().unwrap_err().to_string().contains("two leaves"));
+    doc.layout = Some(two_columns(
+        &["a"],
+        &["a", "b"],
+        &[50, 50],
+        0,
+        Flow::Synchronized,
+    ));
+    assert!(doc
+        .validate()
+        .unwrap_err()
+        .to_string()
+        .contains("two leaves"));
     // a missing block
     doc.layout = Some(two_columns(&["a"], &[], &[50, 50], 0, Flow::Synchronized));
     assert!(doc.validate().is_err());
@@ -619,7 +649,8 @@ fn layout_tree_rejects_bad_column_fields_and_names() {
     let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
     tree.children[0].children[1].name = Some("sidebar".into());
     doc.layout = Some(tree);
-    assert!(doc.validate()
+    assert!(doc
+        .validate()
         .unwrap_err()
         .to_string()
         .contains("duplicate region name"));
@@ -686,10 +717,9 @@ fn theme_fixtures_all_validate_against_schema_v2() {
     for name in names {
         let path = dir.join(format!("{name}.json"));
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-        let doc: Document = serde_json::from_slice(&bytes)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        doc.validate()
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let doc: Document =
+            serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        doc.validate().unwrap_or_else(|e| panic!("{name}: {e}"));
         // Each theme carries a schema v2 region tree.
         assert_eq!(doc.schema, SCHEMA, "{name}: schema");
         assert!(doc.layout.is_some(), "{name}: layout tree");

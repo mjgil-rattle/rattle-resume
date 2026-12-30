@@ -338,9 +338,19 @@ fn audit_pdf(args: &[String]) -> Result<()> {
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
     let bytes = std::fs::read(&pdf)?;
-    let report = audit::audit_pdf(&pdf, &bytes, accepted.document(), accepted.profile(), accepted.plan())?;
+    let report = audit::audit_pdf(
+        &pdf,
+        &bytes,
+        accepted.document(),
+        accepted.profile(),
+        accepted.plan(),
+    )?;
     let order = resume_proof::predicates::column_order_valid(accepted.plan())?;
-    let flow = resume_proof::predicates::flow_valid(accepted.document(), accepted.profile(), accepted.plan())?;
+    let flow = resume_proof::predicates::flow_valid(
+        accepted.document(),
+        accepted.profile(),
+        accepted.plan(),
+    )?;
     print!("{report}");
     println!(
         "column_order_valid={} flow_valid={}",

@@ -742,7 +742,8 @@ fn region_tree_places_columns_side_by_side() {
     // Two blocks in a 50/50 synchronized column tree: the second block must
     // start at the second column's left edge, on the same baseline.
     let mut doc = Document::single(Block::bullet("a", vec![Span::plain("Left")], 1));
-    doc.blocks.push(Block::bullet("b", vec![Span::plain("Right")], 1));
+    doc.blocks
+        .push(Block::bullet("b", vec![Span::plain("Right")], 1));
     doc.schema = 2;
     doc.layout = Some(LayoutNode::columns(
         &[1, 1],
@@ -854,8 +855,7 @@ fn flowing_columns_fill_the_first_column_then_the_second() {
         } else {
             if !saw_second {
                 assert_eq!(
-                    b.lines[0].baseline,
-                    plan.blocks[0].lines[0].baseline,
+                    b.lines[0].baseline, plan.blocks[0].lines[0].baseline,
                     "column 2 restarts at the page top"
                 );
                 saw_second = true;

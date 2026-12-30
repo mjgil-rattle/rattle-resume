@@ -19,7 +19,6 @@ pub enum Value {
     Bool(bool),
 }
 
-
 /// A parsed S-expression of the IR expression language.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {
@@ -228,8 +227,8 @@ pub fn reading_sequence(plan: &Plan) -> Vec<usize> {
         }
     }
     // Any block that was never on a page is still part of the declared order.
-    for i in 0..plan.blocks.len() {
-        if !seen[i] {
+    for (i, was_seen) in seen.iter().enumerate() {
+        if !was_seen {
             out.push(i);
         }
     }
@@ -273,7 +272,7 @@ fn column_of(columns: &[(i64, i64)], left: i64) -> Option<usize> {
     columns
         .iter()
         .position(|(l, r)| *l <= left && left < *r)
-        .or_else(|| columns.iter().position(|(_, r)| left < *r).map(|i| i))
+        .or_else(|| columns.iter().position(|(_, r)| left < *r))
 }
 
 /// `flowValid`: a flowing column fill is monotone downward within a column,
@@ -332,7 +331,12 @@ pub fn decoration_contained(doc: &Document, p: &Profile, plan: &Plan) -> Result<
         let frame = regions.named.iter().find(|r| {
             d.rect.left == r.frame.left
                 && d.rect.right == r.frame.right
-                && d.rect.bottom <= if r.band { regions.band_height } else { p.height }
+                && d.rect.bottom
+                    <= if r.band {
+                        regions.band_height
+                    } else {
+                        p.height
+                    }
         });
         let frame = match frame {
             Some(f) => f,

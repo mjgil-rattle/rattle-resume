@@ -1,11 +1,11 @@
 //! Deterministic, restricted line and page planning. The result is a proposal for Lean.
 mod paginate;
 mod regions;
-pub use regions::{resolve, split_columns, Column, Frame, Group, NamedRegion, Regions};
 use anyhow::{bail, ensure, Context, Result};
+use paginate::{resolve_decorations, take_planned, translate};
+pub use regions::{resolve, split_columns, Column, Frame, Group, NamedRegion, Regions};
 use resume_fonts::{fits, run_bounds, width, FontBook};
 use resume_model::*;
-use paginate::{resolve_decorations, take_planned, translate};
 
 pub fn slice_spans(spans: &[Span], start: usize, end: usize) -> Vec<Span> {
     let mut offset = 0;
@@ -464,7 +464,10 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
             let idx = *index_of
                 .get(id.as_str())
                 .with_context(|| format!("layout references unknown block {id}"))?;
-            ensure!(col_of[idx] == usize::MAX, "block {id} appears in two columns");
+            ensure!(
+                col_of[idx] == usize::MAX,
+                "block {id} appears in two columns"
+            );
             col_of[idx] = usize::MAX - 1;
             frame_of[idx] = (column.left, column.right);
             band_indices.push(idx);
@@ -475,7 +478,10 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
             let idx = *index_of
                 .get(id.as_str())
                 .with_context(|| format!("layout references unknown block {id}"))?;
-            ensure!(col_of[idx] == usize::MAX, "block {id} appears in two columns");
+            ensure!(
+                col_of[idx] == usize::MAX,
+                "block {id} appears in two columns"
+            );
             col_of[idx] = ci;
             frame_of[idx] = (column.left, column.right);
             per_column[ci].push(idx);
@@ -559,7 +565,8 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
                     doc.blocks[order[i].1].id,
                     p.max_pages
                 );
-                y = p.body_top(!doc.header.is_empty(), page) + if page == 0 { band_height } else { 0 };
+                y = p.body_top(!doc.header.is_empty(), page)
+                    + if page == 0 { band_height } else { 0 };
                 start_y = y;
             }
             i = end + 1;
@@ -570,8 +577,7 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
         for (idx, b) in doc.blocks.iter().enumerate() {
             let (left, right) = frame_of[idx];
             prepared.push(
-                prepare(b, p, book, left, right)
-                    .with_context(|| format!("planning {}", b.id))?,
+                prepare(b, p, book, left, right).with_context(|| format!("planning {}", b.id))?,
             );
         }
         // Place the fixed band content first, stacked from the page top.
@@ -645,8 +651,8 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
     // its first-page content on every later page of the document. A sidebar
     // that itself paginates would drop content, so it is rejected.
     if regions.group.flow == Flow::Synchronized && regions.group.columns.len() > 1 {
-        for ci in 0..regions.group.columns.len() - 1 {
-            for &idx in &per_column[ci] {
+        for indices in &per_column[..per_column.len() - 1] {
+            for &idx in indices {
                 ensure!(
                     blocks[idx].page == 0,
                     "{}: synchronized sidebar column must fit on one page",

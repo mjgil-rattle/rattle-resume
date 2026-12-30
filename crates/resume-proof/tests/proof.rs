@@ -576,10 +576,12 @@ fn a_wrong_reading_order_fails_column_order_valid() {
     let mut sidebar = None;
     let mut main = None;
     for (i, b) in wrong.blocks.iter().enumerate() {
-        if sidebar.is_none() {
-            sidebar = Some(i);
-        } else if main.is_none() && b.region.left != wrong.blocks[sidebar.unwrap()].region.left {
-            main = Some(i);
+        match sidebar {
+            None => sidebar = Some(i),
+            Some(s) if main.is_none() && b.region.left != wrong.blocks[s].region.left => {
+                main = Some(i)
+            }
+            _ => {}
         }
     }
     let (s, m) = (sidebar.unwrap(), main.unwrap());
@@ -605,10 +607,7 @@ fn flow_valid_holds_for_flowing_columns_and_fails_when_a_block_jumps_up() {
     let mut layout_node = LayoutNode::columns(
         &[1, 1],
         0,
-        vec![
-            LayoutNode::leaf(&refs[..30]),
-            LayoutNode::leaf(&refs[30..]),
-        ],
+        vec![LayoutNode::leaf(&refs[..30]), LayoutNode::leaf(&refs[30..])],
     );
     layout_node.flow = Some(Flow::Flowing);
     doc.layout = Some(layout_node);
@@ -660,7 +659,12 @@ fn image_decorations_require_the_matching_asset_digest() {
     assert_eq!(reference.sha256.len(), 64);
     assert!(resume_proof::predicates::decoration_contained(&doc, &p, &plan).unwrap());
     // Emitting without the asset bytes fails: the image cannot be dropped.
-    let accepted = resume_proof::accepted_from_layout_owned(doc.clone(), p.clone(), plan.clone(), String::new());
+    let accepted = resume_proof::accepted_from_layout_owned(
+        doc.clone(),
+        p.clone(),
+        plan.clone(),
+        String::new(),
+    );
     let error = resume_pdf::emit(&accepted, &book).unwrap_err().to_string();
     assert!(error.contains("image asset avatar.png"), "{error}");
     // With the exact bytes, the digest matches and emission succeeds.
@@ -677,7 +681,9 @@ fn image_decorations_require_the_matching_asset_digest() {
     // A tampered asset is rejected.
     let mut bad = assets.clone();
     bad.insert(reference.asset.clone(), b"not the image".to_vec());
-    let error = resume_pdf::emit_with_assets(&accepted, &book, &bad).unwrap_err().to_string();
+    let error = resume_pdf::emit_with_assets(&accepted, &book, &bad)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("digest differs"), "{error}");
 }
 
@@ -699,10 +705,7 @@ fn theme_preset_applies_profile_layout_and_decorations_to_a_plain_document() {
     let ids: Vec<String> = merged.blocks.iter().map(|b| b.id.clone()).collect();
     assert_eq!(ids, leaf_order(merged.layout.clone().unwrap()));
     for name in ["classic", "moderncv", "deedy"] {
-        let path = format!(
-            "{}/../../themes/{name}.json",
-            env!("CARGO_MANIFEST_DIR")
-        );
+        let path = format!("{}/../../themes/{name}.json", env!("CARGO_MANIFEST_DIR"));
         let theme: Theme = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(theme.name, name);
     }

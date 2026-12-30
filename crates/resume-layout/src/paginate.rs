@@ -61,7 +61,11 @@ pub(crate) fn resolve_decorations(
             .find(|r| r.name == d.region())
             .with_context(|| format!("decoration region {} is not in the layout", d.region()))?;
         let top = 0i64;
-        let bottom = if region.band { regions.band_height } else { p.height };
+        let bottom = if region.band {
+            regions.band_height
+        } else {
+            p.height
+        };
         let rect = Rect {
             left: region.frame.left,
             right: region.frame.right,

@@ -112,7 +112,10 @@ fn validate_name(name: &str, node: &str) -> Result<()> {
 /// Validate the region tree against the document, returning the declared
 /// reading order of block ids (depth-first, left-to-right over leaves).
 pub fn validate_layout(layout: &LayoutNode, doc: &Document) -> Result<Vec<String>> {
-    ensure!(layout.kind != NodeKind::Blocks, "layout root cannot be a leaf");
+    ensure!(
+        layout.kind != NodeKind::Blocks,
+        "layout root cannot be a leaf"
+    );
     let mut names = BTreeSet::new();
     let mut ids = BTreeSet::new();
     let mut order = Vec::new();
@@ -201,10 +204,7 @@ fn walk(
                         widths.len()
                     }
                     None => {
-                        ensure!(
-                            node.children.len() >= 2,
-                            "grid needs at least two cells"
-                        );
+                        ensure!(node.children.len() >= 2, "grid needs at least two cells");
                         node.children.len()
                     }
                 }
@@ -212,10 +212,7 @@ fn walk(
                 node.children.len()
             };
             if let Some(widths) = &node.widths {
-                ensure!(
-                    widths.len() == cells,
-                    "widths must match the child count"
-                );
+                ensure!(widths.len() == cells, "widths must match the child count");
                 ensure!(widths.iter().all(|w| *w > 0), "widths must be positive");
                 ensure!(
                     widths.iter().map(|w| *w as u64).sum::<u64>() <= 1_000_000,
@@ -376,7 +373,13 @@ mod tests {
     #[test]
     fn stack_tree_validates_and_orders_ids() {
         let d = doc(&["a", "b", "c"]);
-            let layout = two_columns(&["a"], &["b", "c"], &[32, 68], 14 * GRID, Flow::Synchronized);
+        let layout = two_columns(
+            &["a"],
+            &["b", "c"],
+            &[32, 68],
+            14 * GRID,
+            Flow::Synchronized,
+        );
         let names = validate_layout(&layout, &d).unwrap();
         assert!(names.contains(&"sidebar".to_string()) && names.contains(&"main".to_string()));
         assert_eq!(leaf_nodes(&layout).len(), 2);

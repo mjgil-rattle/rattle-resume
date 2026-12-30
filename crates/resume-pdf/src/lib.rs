@@ -225,7 +225,7 @@ fn rgb_color(color: &str) -> Result<krilla::color::rgb::Color> {
         "invalid fill colour {color}"
     );
     let parse = |range: std::ops::Range<usize>| -> Result<u8> {
-        Ok(u8::from_str_radix(&color[range], 16).context("invalid fill colour")?)
+        u8::from_str_radix(&color[range], 16).context("invalid fill colour")
     };
     Ok(krilla::color::rgb::Color::new(
         parse(1..3)?,

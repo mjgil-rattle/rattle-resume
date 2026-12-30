@@ -62,7 +62,11 @@ pub fn load(dir: &Path, name: &str) -> Result<Theme> {
 }
 
 /// Load the preset named by `--theme` and apply it to `doc`.
-pub fn apply_to(doc: &resume_model::Document, dir: &Path, name: &str) -> Result<resume_model::Document> {
+pub fn apply_to(
+    doc: &resume_model::Document,
+    dir: &Path,
+    name: &str,
+) -> Result<resume_model::Document> {
     let theme = load(dir, name)?;
     theme.validate(doc)?;
     Ok(theme.apply(doc))

@@ -475,7 +475,7 @@ generated from the same IR.
   export+verify for all 9 themes with the prebuilt checker and
   `--assets examples/themes/assets`, the theme export/reading-order/screenshot/
   matrix scripts, the Z3 corpus (`proofs/emit.py`, `proofs/prove_all.py`,
-  `p. -m z3proof corpus proofs/smt2 --verify`) and `cargo rattle prove`.
+  `python3 -m z3proof corpus proofs/smt2 --verify`) and `cargo rattle prove`.
 - Locally the same gates were exercised individually and recorded in
   `docs/evidence.md` (RTP-11, RTP-14, RTP-15, RTP-17, RTP-18); the two x86-64
   Rattle gates remain blocked on this aarch64 host.
@@ -496,3 +496,23 @@ generated from the same IR.
   result (`6/6` verified), Rattle-lane blocker, the 9-theme table (pages,
   reading-order words, audit matched, same-bytes-with-preset), the Typst
   baseline blocker, and the verification command list.
+
+## RTP-23 — cleanup
+
+- `cargo fmt --all -- --check` → clean (rustfmt from
+  `/home/m/workspaces/.tools/rust-analyzer-toolchain/bin`).
+- `cargo clippy --release --locked --all-targets`: fixed the new-code lints
+  introduced by this branch (unused `bail` import in `certificates.rs`,
+  needless `map(|i| i)` and loop-variable index in `predicates.rs`,
+  needless `Ok(..?)` in `resume-pdf/src/lib.rs`, needless deref in
+  `stream.rs`, range-loop index in `lib.rs`, `unwrap` after `is_none` in the
+  proof test). Remaining warnings are pre-existing style lints in code this
+  branch did not add (13 `field_reassign_with_default`, 3 `type_complexity`,
+  2 `only_used_in_recursion`, 2 `manual_is_multiple_of`, 1 `too_many_arguments`
+  in the pre-existing `fragments` solver, 1 `len_zero` in a pre-existing font
+  test).
+- `scripts/__pycache__` removed.
+- Re-ran the acceptance scripts after cleanup: `python3 scripts/reading_order_audit.py`
+  9 rows 0 failed; `python3 scripts/theme_export_check.py` 9 rows 0 failed;
+  `python3 scripts/theme_matrix.py` 9 rows; `python3 scripts/theme_screenshots.py`
+  9/9; `cargo test --release --locked` → **121 passed, 0 failed**.
