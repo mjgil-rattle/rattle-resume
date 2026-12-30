@@ -3,7 +3,15 @@
   "obligations": {
     "columnOrderValid": {
       "obligation_sha256": "259f5670cb23f6f135c976e3d6d6a7e03a43b3daa7a6f9b272dccf66dfdae884",
-      "certificate_sha256": "ab9c02f96ae57fcb21ce5e5d9e8666103bf3a2444144a28e6c649d9a7d99508d",
+      "certificate_sha256": "3f5c221d7fcbc08ba5cd2f23ad0924efa1760016d8db20d1c3250760d95222f2",
+      "verdict": "unsat",
+      "goal_status": "proved",
+      "proved": true,
+      "verify_valid": true
+    },
+    "coverage": {
+      "obligation_sha256": "a7a274fd0dc84a5f1521fbe5b33182d46cf9f2d8dc50c51482856986060d3630",
+      "certificate_sha256": "21cc437fb4060eb5efe358e4250e9d052cad63d9fd3f85c08e9e2050d3a44c68",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,
@@ -11,7 +19,7 @@
     },
     "decorationContained": {
       "obligation_sha256": "bf34fc7d0232b67486145ba9074616e12bf9ff06fe4bf83029f4a1c423cac3b8",
-      "certificate_sha256": "f67c3a546172a0dc3591ab96f51a7b24303a2cd68f3cb217ed72b8902364cec9",
+      "certificate_sha256": "7c81b2af5c1ebd80f4c67e81ae119afffe0dc65d401666504f88fd7724e93b58",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,
@@ -19,7 +27,7 @@
     },
     "flowValid": {
       "obligation_sha256": "1b27ff2855c52a32300d389f14ff761d8582935cfc157b175226b9989fc3da61",
-      "certificate_sha256": "1a390a75d8e27e79182462329f11a321d334b3932954fc19a38a3e3fb61b90dc",
+      "certificate_sha256": "9f5345770cc75b57e08761788c602e266071dc21f878f99eebd5062a34b577b4",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,
@@ -27,7 +35,7 @@
     },
     "regionLeafValid": {
       "obligation_sha256": "40d83d053b6ec7af9bf724ec5eea04745720700d208561ed8949f1396c7d022f",
-      "certificate_sha256": "78675460d19fc431238c978dfaea65bbe53043c5e31ff285553848e73078190a",
+      "certificate_sha256": "973cb333307a76b49f4141d60a9fea4a98783ebd1fc1c10aa76b53889fba09e5",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,
@@ -35,7 +43,7 @@
     },
     "regionValid": {
       "obligation_sha256": "2466ccf352d49dd2c30534dac2938146c7b135d9686887d611f68ff993f6fa84",
-      "certificate_sha256": "e6170c61fd46853521ed571475763ee2a255cb6e3fef512f46842557e0474e39",
+      "certificate_sha256": "8f4c961dcdf04d3d5de22f3f4654041062d624a634cbd5185636645b0292d4d0",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,

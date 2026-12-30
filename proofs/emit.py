@@ -173,10 +173,29 @@ def build_spec(pred):
     )
 
 
+SMT2 = ROOT / "smt2"
+
+
+def obligation_to_smt2(obligation):
+    """The exact SMT-LIB2 solver script for an obligation.
+
+    This is the engine's own `make_solver_script_from_obligation`, so the
+    emitted .smt2 corpus file is the text the prover and certificate verify
+    against.
+    """
+    import sys
+    sys.path.insert(0, "/home/m/workspaces/z3-proof-engine")
+    from z3proof.solver import make_solver_script_from_obligation
+
+    script, _labels = make_solver_script_from_obligation(obligation)
+    return script
+
+
 def main():
     ir = json.loads(IR.read_text())
     OBLIGATIONS.mkdir(parents=True, exist_ok=True)
     SPECS.mkdir(parents=True, exist_ok=True)
+    SMT2.mkdir(parents=True, exist_ok=True)
     for pred in ir["predicates"]:
         name = pred["name"]
         obligation = build_obligation(pred)
@@ -184,7 +203,8 @@ def main():
             json.dumps(obligation, indent=2) + "\n"
         )
         (SPECS / f"{name}.antt").write_text(build_spec(pred))
-        print(f"emitted obligations/{name}.json and specs/{name}.antt")
+        (SMT2 / f"{name}.smt2").write_text(obligation_to_smt2(obligation))
+        print(f"emitted obligations/{name}.json, specs/{name}.antt and smt2/{name}.smt2")
 
 
 if __name__ == "__main__":

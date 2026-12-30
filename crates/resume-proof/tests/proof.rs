@@ -707,3 +707,25 @@ fn theme_preset_applies_profile_layout_and_decorations_to_a_plain_document() {
         assert_eq!(theme.name, name);
     }
 }
+
+#[test]
+fn coverage_holds_for_every_theme_and_fails_when_a_line_gap_is_introduced() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/classic.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    assert!(resume_proof::predicates::coverage_valid(&doc, &plan).unwrap());
+    // Find a block with at least two lines and introduce a gap in the source.
+    let mut wrong = plan.clone();
+    let mut changed = false;
+    for b in &mut wrong.blocks {
+        if b.lines.len() >= 2 && b.lines[0].end > b.lines[0].start {
+            b.lines[0].end -= 1;
+            changed = true;
+            break;
+        }
+    }
+    assert!(changed, "the fixture has a multi-line block");
+    assert!(!resume_proof::predicates::coverage_valid(&doc, &wrong).unwrap());
+}

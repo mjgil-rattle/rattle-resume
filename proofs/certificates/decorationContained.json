@@ -31,7 +31,7 @@
     "verdict": "unsat",
     "strategy": "logic:QF_LIA",
     "logic": "QF_LIA",
-    "elapsed_ms": 97,
+    "elapsed_ms": 84,
     "unsat_core": [
       "a0",
       "a1",
@@ -67,7 +67,7 @@
         "detail": "indices=[0, 1, 2, 3] check=unsat"
       }
     ],
-    "verified_at": 1798616256
+    "verified_at": 1798628829
   },
   "verify_valid": true,
   "script": "(set-logic QF_LIA)\n(declare-const dec_left Int)\n(declare-const dec_top Int)\n(declare-const dec_right Int)\n(declare-const dec_bottom Int)\n(declare-const region_left Int)\n(declare-const region_top Int)\n(declare-const region_right Int)\n(declare-const region_bottom Int)\n(declare-const page_right Int)\n(declare-const page_bottom Int)\n(assert (! (and (< dec_left dec_right) (< dec_top dec_bottom)) :named a0))\n(assert (! (and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom)) :named a1))\n(assert (! (and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom)) :named a2))\n(assert (! (not (and (and (< dec_left dec_right) (< dec_top dec_bottom)) (and (<= region_left dec_left) (<= dec_right region_right) (<= region_top dec_top) (<= dec_bottom region_bottom)) (and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom)))) :named goal))\n(check-sat)\n"

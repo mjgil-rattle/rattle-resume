@@ -1,0 +1,82 @@
+{
+  "name": "coverage",
+  "obligation": "proofs/obligations/coverage.json",
+  "obligation_sha256": "a7a274fd0dc84a5f1521fbe5b33182d46cf9f2d8dc50c51482856986060d3630",
+  "verdict": "unsat",
+  "goal_status": "proved",
+  "proved": true,
+  "strategy": "logic:QF_LIA",
+  "logic": "QF_LIA",
+  "unsat_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5"
+  ],
+  "minimized_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5"
+  ],
+  "used_assumptions": [
+    "(and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0))))",
+    "(=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len)))",
+    "(=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len)))",
+    "(=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len)))",
+    "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))"
+  ],
+  "smt2_sha256": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7",
+  "certificate": {
+    "certificate_version": 1,
+    "input_sha256": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7",
+    "verdict": "unsat",
+    "strategy": "logic:QF_LIA",
+    "logic": "QF_LIA",
+    "elapsed_ms": 106,
+    "unsat_core": [
+      "a0",
+      "a1",
+      "a2",
+      "a3",
+      "a4",
+      "a5"
+    ],
+    "model": null,
+    "model_replay": null,
+    "proof_sha256": null,
+    "z3_version": "4.15.4"
+  },
+  "verify": {
+    "valid": true,
+    "checks": [
+      {
+        "check": "schema",
+        "passed": true,
+        "detail": "version=1 verdict=unsat"
+      },
+      {
+        "check": "input_sha256",
+        "passed": true,
+        "detail": "0b759c3303d4378bee75e2b554a9b51568102506518fe2367fe8f7ca82310aa7"
+      },
+      {
+        "check": "cross_check",
+        "passed": true,
+        "detail": "cert=unsat rerun(default)=unsat"
+      },
+      {
+        "check": "unsat_core_subset",
+        "passed": true,
+        "detail": "indices=[0, 1, 2, 3, 4, 5] check=unsat"
+      }
+    ],
+    "verified_at": 1798628829
+  },
+  "verify_valid": true,
+  "script": "(set-logic QF_LIA)\n(declare-const body_len Int)\n(declare-const line1_start Int)\n(declare-const line1_end Int)\n(declare-const line2_start Int)\n(declare-const line2_end Int)\n(declare-const line3_start Int)\n(declare-const line3_end Int)\n(declare-const line_count Int)\n(assert (! (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) :named a0))\n(assert (! (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) :named a1))\n(assert (! (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) :named a2))\n(assert (! (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) :named a3))\n(assert (! (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)) :named a4))\n(assert (! (not (and (and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0)))) (=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len))) (=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len))) (=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len))) (and (<= 1 line_count) (<= line_count 3) (<= 0 body_len)))) :named goal))\n(check-sat)\n"
+}

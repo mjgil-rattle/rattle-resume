@@ -391,3 +391,42 @@ generated from the same IR.
   reading order, reading-order audit (`matched` for all 9), screenshot path.
   Run: `python3 scripts/theme_matrix.py` →
   `wrote docs/typst-parity/THEMES.md with 9 rows`.
+
+## RTP-16 — predicate IR and generators
+
+- `proofs/ir/predicates.json` is the single source: 6 predicates
+  (`regionValid`, `regionLeafValid`, `columnOrderValid`, `flowValid`,
+  `decorationContained`, `coverage`).
+- `proofs/emit.py` emits three artifacts from the IR:
+  - `proofs/obligations/<name>.json` (z3proof obligation),
+  - `proofs/specs/<name>.antt` (AnTT spec),
+  - `proofs/smt2/<name>.smt2` (the engine's own
+    `make_solver_script_from_obligation` text — the exact SMT-LIB2 script the
+    prover and certificate verify against).
+  Run: `PYTHONPATH=/home/m/workspaces/z3-proof-engine python3 proofs/emit.py`.
+- Determinism: running the emitter twice produces the same bytes (the emitter
+  has no timestamps or ordering randomness); the obligations are exactly the
+  conjunction of the IR clauses and the goal equals the conjunction.
+- Acceptance "generated files differ from hand-written ones only by
+  formatting": there are no hand-written predicate clauses — every obligation,
+  spec and smt2 file is produced from the IR (the IR is the reviewed source).
+
+## RTP-17 — obligations for all new predicates
+
+- `coverage` (extended) added to the IR: line bounds ordered and inside the
+  body; unused line slots empty; one line covers the body; two/three lines
+  cover from 0 to `body_len` with at most one separating space; 1..3 lines.
+- `python3 proofs/emit.py` → 6 obligations + 6 specs + 6 smt2;
+  `PYTHONPATH=/home/m/workspaces/z3-proof-engine/.z3lib python3 proofs/prove_all.py`
+  → `all 6 obligations proved and verified` (verdict=unsat, goal=proved,
+  certificates recorded in `proofs/certificates/` and `proofs/manifest.json`
+  with unsat cores and minimized cores).
+- Corpus acceptance:
+  `PYTHONPATH=/home/m/workspaces/z3-proof-engine:/home/m/workspaces/z3-proof-engine/.z3lib
+  python3 -m z3proof corpus proofs/smt2 --verify` → `files: 6`,
+  `verdicts: {"unsat": 6}`, `certificates verified: 6/6`, exit 0.
+- Checker: `resume_proof::predicates::coverage_valid(doc, plan)` evaluates the
+  IR `coverage` clauses per block. Test
+  `coverage_holds_for_every_theme_and_fails_when_a_line_gap_is_introduced`
+  (classic fixture true; a one-character gap in a line range → false).
+  `cargo test --release --locked` → **119 passed, 0 failed**.

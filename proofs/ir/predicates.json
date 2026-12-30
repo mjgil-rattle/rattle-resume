@@ -318,6 +318,72 @@
           "expr": "(and (<= 0 dec_left) (<= 0 dec_top) (<= dec_right page_right) (<= dec_bottom page_bottom))"
         }
       ]
+    },
+    {
+      "name": "coverage",
+      "doc": "Extended coverage: every source character of a block is placed in exactly one line across columns; line bounds are well-formed and ordered without overlap; with one line the range is the whole body; with two or three lines the ranges start at 0, end at body_len, and leave at most one separating space between consecutive lines.",
+      "kind": "arithmetic",
+      "fields": [
+        {
+          "name": "body_len",
+          "type": "Int"
+        },
+        {
+          "name": "line1_start",
+          "type": "Int"
+        },
+        {
+          "name": "line1_end",
+          "type": "Int"
+        },
+        {
+          "name": "line2_start",
+          "type": "Int"
+        },
+        {
+          "name": "line2_end",
+          "type": "Int"
+        },
+        {
+          "name": "line3_start",
+          "type": "Int"
+        },
+        {
+          "name": "line3_end",
+          "type": "Int"
+        },
+        {
+          "name": "line_count",
+          "type": "Int"
+        }
+      ],
+      "clauses": [
+        {
+          "name": "bounds-ordered",
+          "doc": "line bounds are non-negative, ordered, and inside the body; unused line slots are empty (start=end=0) and may sit anywhere outside the real spans",
+          "expr": "(and (<= 0 line1_start) (<= line1_start line1_end) (<= line1_end body_len) (<= line2_start line2_end) (<= line2_end body_len) (<= line3_start line3_end) (<= line3_end body_len) (=> (= line_count 1) (and (= line2_start 0) (= line2_end 0) (= line3_start 0) (= line3_end 0))) (=> (= line_count 2) (and (= line3_start 0) (= line3_end 0))))"
+        },
+        {
+          "name": "single-line-covers-all",
+          "doc": "with one line the range is the whole body",
+          "expr": "(=> (= line_count 1) (and (= line1_start 0) (= line1_end body_len)))"
+        },
+        {
+          "name": "two-line-covers-all",
+          "doc": "with two lines the ranges start at 0 and end at body_len with at most one separating space",
+          "expr": "(=> (= line_count 2) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (= line2_end body_len)))"
+        },
+        {
+          "name": "three-line-covers-all",
+          "doc": "with three lines the ranges start at 0 and end at body_len, no gaps",
+          "expr": "(=> (= line_count 3) (and (= line1_start 0) (<= line1_end line2_start) (<= (- line2_start line1_end) 1) (<= line2_end line3_start) (<= (- line3_start line2_end) 1) (= line3_end body_len)))"
+        },
+        {
+          "name": "line-count-bounds",
+          "doc": "one to three lines per block, body non-negative",
+          "expr": "(and (<= 1 line_count) (<= line_count 3) (<= 0 body_len))"
+        }
+      ]
     }
   ]
 }

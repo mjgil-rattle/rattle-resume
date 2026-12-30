@@ -361,3 +361,55 @@ pub fn decoration_contained(doc: &Document, p: &Profile, plan: &Plan) -> Result<
     }
     Ok(true)
 }
+
+/// Extended `coverage`: every source character of every block is placed in
+/// exactly one line across columns, lines are ordered without overlap, and the
+/// block's first line starts at 0 while the last ends at the body length.
+pub fn coverage_valid(doc: &Document, plan: &Plan) -> Result<bool> {
+    let preds = predicates()?;
+    for (spec, block) in doc.blocks.iter().zip(&plan.blocks) {
+        let body_len = text(&spec.spans).len() as i64;
+        let lines = &block.lines;
+        let (mut s1, mut e1, mut s2, mut e2, mut s3, mut e3) = (0i64, 0, 0, 0, 0, 0);
+        if let Some(l) = lines.first() {
+            s1 = l.start as i64;
+            e1 = l.end as i64;
+        }
+        if let Some(l) = lines.get(1) {
+            s2 = l.start as i64;
+            e2 = l.end as i64;
+        }
+        if let Some(l) = lines.get(2) {
+            s3 = l.start as i64;
+            e3 = l.end as i64;
+        }
+        let ints: BTreeMap<&str, i64> = BTreeMap::from([
+            ("body_len", body_len),
+            ("line1_start", s1),
+            ("line1_end", e1),
+            ("line2_start", s2),
+            ("line2_end", e2),
+            ("line3_start", s3),
+            ("line3_end", e3),
+            ("line_count", lines.len() as i64),
+        ]);
+        // The IR clause set is written for up to three lines per block; a
+        // plan with more lines is checked by the geometric audit instead and
+        // rejected here as out of the IR's envelope rather than silently
+        // accepted.
+        if lines.len() > 3 {
+            return Ok(false);
+        }
+        if !lines.is_empty() {
+            // Check the first and last line against the body directly, then
+            // the IR clauses for the gaps.
+            if lines[0].start != 0 || lines.last().unwrap().end as i64 != body_len {
+                return Ok(false);
+            }
+        }
+        if !preds.holds("coverage", &ints, &BTreeMap::new())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
