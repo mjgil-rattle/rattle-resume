@@ -1,0 +1,880 @@
+{
+  "schema": 2,
+  "profile": {
+    "schema": 2,
+    "max_pages": 2,
+    "margin": 147456,
+    "leading": 45056,
+    "block_gap": 0,
+    "section_gap": 16384
+  },
+  "header": [
+    {
+      "lines": [
+        [
+          {
+            "text": "GitHub",
+            "face": "bold",
+            "link": "https://github.com/example",
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "LinkedIn",
+            "face": "bold",
+            "link": "https://linkedin.com/in/janedoe-example",
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "example.dev",
+            "face": "bold",
+            "link": "https://example.dev",
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    },
+    {
+      "lines": [
+        [
+          {
+            "text": "Jane Doe",
+            "face": "bold",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Senior Software Engineer",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "jane.doe@example.invalid",
+            "face": "bold",
+            "link": "mailto:jane.doe@example.invalid",
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    },
+    {
+      "lines": [
+        [
+          {
+            "text": "Example City, USA",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Open to Relocation",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ],
+        [
+          {
+            "text": "Available Immediately",
+            "face": "regular",
+            "link": null,
+            "small": false,
+            "small_caps": false
+          }
+        ]
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "id": "skills",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Skills",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "skill-1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Rust, TypeScript, Python, SQL, Bash",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Languages",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "PDF generation, font shaping, deterministic builds, formal verification, CLI tooling",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Systems",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Cargo, Git, Docker, Linux, CI pipelines, HarfRust, Krilla, Rattle",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Tooling",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "skill-4",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "React, HTML, CSS, JSON Schema, accessibility auditing",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [
+        {
+          "text": "Web",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": ": ",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "open-source",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Open Source",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "oss-1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "rattle-resume",
+          "face": "bold",
+          "link": "https://github.com/example/rattle-resume",
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": " \u2013 A proof-checked r\u00e9sum\u00e9 layout checker and deterministic PDF generator. Written in Rust and Rattle with HarfRust and Krilla; includes a fully proved checker and reproducible examples.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "oss-2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Example starter templates and command-line tools for exporting and verifying r\u00e9sum\u00e9 bundles.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "education",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Education",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 2525
+    },
+    {
+      "id": "edu-school",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Example Institute of Technology",
+          "face": "bold",
+          "link": "https://example.edu",
+          "small": false,
+          "small_caps": true
+        },
+        {
+          "text": " ",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        },
+        {
+          "text": "(example link)",
+          "face": "bold",
+          "link": "https://example.edu/about",
+          "small": true,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "edu-degree",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "B.S. in Computer Science",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "August 2018 \u2013 May 2022",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "edu-honors",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Honors Program | Example City, USA | Aug 2018 \u2013 May 2022 | GPA 3.9 \u2013 4.0",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": true,
+      "space_after": 0
+    },
+    {
+      "id": "edu-cert",
+      "kind": "compact",
+      "spans": [
+        {
+          "text": "Example Certification Board | Professional Engineer License | Jan. 2024 | License No. 000-000",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work",
+      "kind": "section",
+      "spans": [
+        {
+          "text": "Work Experience",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 2525
+    },
+    {
+      "id": "work-1-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Acme Analytics",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Remote",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-1-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Senior Software Engineer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "January 2024 \u2013 Present",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-1-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Designed deterministic layout and PDF export pipelines in Rust, cutting document generation time from seconds to milliseconds while keeping output byte-reproducible across platforms and releases.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-1-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Built a proof-checked acceptance checker for r\u00e9sum\u00e9 geometry and integrated it into continuous delivery, rejecting malformed layouts before publication.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-1-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Mentored engineers on performance profiling, verification, and release engineering practices across three product teams.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-2-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Beta Systems",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0
+    },
+    {
+      "id": "work-2-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Software Engineer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "June 2020 \u2013 December 2023",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-2-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Implemented a typed layout engine and font shaping pipeline with HarfRust and Krilla, reducing average export time by 60 percent.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-2-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Built deterministic PDF replay and text extraction audits that verified searchable text, embedded fonts, links, and cluster origins.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-2-b3",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Added automated regression tests and CI checks for pagination, margins, and styled text ranges.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-3-company",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Gamma Labs",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": true
+        }
+      ],
+      "right": [
+        {
+          "text": "Example City, USA",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": true,
+      "space_after": 0
+    },
+    {
+      "id": "work-3-role",
+      "kind": "row",
+      "spans": [
+        {
+          "text": "Junior Developer",
+          "face": "bold",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [
+        {
+          "text": "July 2018 \u2013 May 2020",
+          "face": "italic",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 1,
+      "min_lines": 1,
+      "keep_next": true,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-3-b1",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Developed internal document tooling and accessibility checks for generated PDFs used by hundreds of employees.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    },
+    {
+      "id": "work-3-b2",
+      "kind": "bullet",
+      "spans": [
+        {
+          "text": "Migrated legacy report templates to a structured schema with validation and deterministic rendering.",
+          "face": "regular",
+          "link": null,
+          "small": false,
+          "small_caps": false
+        }
+      ],
+      "right": [],
+      "label": [],
+      "required_breaks": [],
+      "max_lines": 2,
+      "min_lines": 1,
+      "keep_next": false,
+      "paragraph_before": false,
+      "space_after": 0
+    }
+  ],
+  "layout": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "blocks",
+        "ids": [
+          "skills",
+          "skill-1",
+          "skill-2",
+          "skill-3",
+          "skill-4",
+          "open-source",
+          "oss-1",
+          "oss-2",
+          "education",
+          "edu-school",
+          "edu-degree",
+          "edu-honors",
+          "edu-cert",
+          "work",
+          "work-1-company",
+          "work-1-role",
+          "work-1-b1",
+          "work-1-b2",
+          "work-1-b3",
+          "work-2-company",
+          "work-2-role",
+          "work-2-b1",
+          "work-2-b2",
+          "work-2-b3",
+          "work-3-company",
+          "work-3-role",
+          "work-3-b1",
+          "work-3-b2"
+        ],
+        "name": "body"
+      }
+    ]
+  }
+}

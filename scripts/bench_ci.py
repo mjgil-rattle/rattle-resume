@@ -104,6 +104,105 @@ def make_typst(doc: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _pt(value: int) -> float:
+    return value / 4096.0
+
+
+def _typst_blocks(ordered_blocks, lookup) -> list:
+    """Typst statements for the given block ids, in declaration order."""
+    out = []
+    for block in ordered_blocks:
+        kind = block["kind"]
+        body = typst_spans(block.get("spans", []))
+        if kind == "section":
+            heading = typst_spans(block.get("spans", []), default_size=12)
+            out.append(f"#block(above: 0pt, below: 3pt)[{heading}]")
+        elif kind == "row":
+            right = typst_spans(block.get("right", []))
+            out.append(
+                f"#grid(columns: (1fr, auto), column-gutter: 8pt, [{body}], [{right}])"
+            )
+        elif kind == "bullet":
+            label = typst_spans(block.get("label", []))
+            marker = f"{label}•" if label else "•"
+            out.append(
+                f"#grid(columns: (10pt, 1fr), column-gutter: 3pt, [{marker}], [{body}])"
+            )
+        else:
+            out.append(f"#par[{body}]")
+        space = block.get("space_after", 0) / 4096
+        if space:
+            out.append(f"#v({space:.3f}pt)")
+    return out
+
+
+def make_typst_theme(doc: dict) -> str:
+    """Typst source for a schema-v2 theme fixture (columns, sidebar, rules).
+
+    Follows the `layout` region tree of the fixture: a `columns` group becomes
+    a Typst grid with the declared width weights, a `bleed` band a full-width
+    band, and every `blocks` leaf its block statements. A document with no
+    layout falls back to the flat `make_typst` renderer.
+    """
+    layout = doc.get("layout")
+    if layout is None:
+        return make_typst(doc)
+    lookup = {b["id"]: b for b in doc["blocks"]}
+    prof = doc.get("profile") or {}
+    margin = _pt(prof.get("margin", 54 * 4096))
+    body = _pt(prof.get("body_size", 10 * 4096))
+    lines = [
+        f'#set page(width: 612pt, height: 792pt, margin: {margin:.2f}pt)',
+        f'#set text(font: "Linux Libertine O", size: {body:.2f}pt)',
+        '#set par(leading: 2pt, spacing: 4pt, justify: false)',
+        "#set list(indent: 10pt, body-indent: 4pt, spacing: 2pt)",
+    ]
+    header = doc.get("header") or []
+    if header:
+        cells = []
+        for cell in header:
+            cells.append(" \\\n".join(typst_spans(s) for s in cell.get("lines", [])))
+        lines.append(
+            "#grid(columns: (1fr, 1fr, 1fr), align: (left+top, center+top, right+top), "
+            + ", ".join("[" + c + "]" for c in cells)
+            + ")"
+        )
+        lines.append("#v(4pt)")
+
+    def render(node):
+        kind = node.get("kind")
+        if kind == "blocks":
+            ids = node.get("ids", [])
+            return "[" + " ".join(
+                " ".join(_typst_blocks([lookup[i]], lookup)) for i in ids if i in lookup
+            ) + "]"
+        if kind == "stack":
+            return "[" + " ".join(render(c) for c in node.get("children", [])) + "]"
+        if kind in ("columns", "row", "grid"):
+            kids = node.get("children", [])
+            widths = node.get("widths")
+            if not widths:
+                widths = [1] * len(kids)
+            total = sum(widths) or 1
+            fracs = ", ".join(f"{w / total:.4f}fr" for w in widths)
+            gutter = _pt(node.get("gutter", 0))
+            cells = ", ".join(render(c) for c in kids)
+            return (
+                f"#grid(columns: ({fracs}), column-gutter: {gutter:.2f}pt, "
+                f"{cells})"
+            )
+        if kind == "bleed":
+            height = _pt(node.get("height", 0))
+            inner = " ".join(render(c) for c in node.get("children", []))
+            return f"#block(width: 100%, height: {height:.2f}pt)[{inner}]"
+        if kind == "overlay":
+            return "[" + " ".join(render(c) for c in node.get("children", [])) + "]"
+        return "["
+
+    lines.append(render(layout))
+    return "\n".join(lines) + "\n"
+
+
 def run_loop(cmd, runs, before_each=None):
     walls = []
     cpus = []

@@ -663,3 +663,35 @@ fn layout_tree_rejects_deep_and_unknown_fields() {
     let parsed: Result<LayoutNode, _> = serde_json::from_str(json);
     assert!(parsed.is_err(), "unknown layout fields must be rejected");
 }
+
+#[test]
+fn theme_fixtures_all_validate_against_schema_v2() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let dir = root.join("examples/themes");
+    let names = [
+        "academic",
+        "classic",
+        "compact",
+        "deedy",
+        "engineering",
+        "modern-deedy",
+        "moderncv",
+        "sb2nov",
+        "sidebar",
+    ];
+    for name in names {
+        let path = dir.join(format!("{name}.json"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        let doc: Document = serde_json::from_slice(&bytes)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        doc.validate()
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        // Each theme carries a schema v2 region tree.
+        assert_eq!(doc.schema, SCHEMA, "{name}: schema");
+        assert!(doc.layout.is_some(), "{name}: layout tree");
+    }
+}
