@@ -1,0 +1,7 @@
+-- Generated from proofs/ir/predicates.json by proofs/emit.py.
+-- Do not edit by hand; edit the IR and re-run the emitter.
+abbrev pub columnOrderValid : ℤ → ℤ → ℤ → ℤ → Type 0
+columnOrderValid a_declared b_declared a_reading b_reading =
+    ((ltb_ℤ a_declared b_declared ≡ true) → (ltb_ℤ a_reading b_reading ≡ true))
+  × ((a_declared ≡ b_declared) → (a_reading ≡ b_reading))
+  × ((leb_ℤ (pos 0) a_declared ≡ true) × (leb_ℤ (pos 0) b_declared ≡ true) × (leb_ℤ (pos 0) a_reading ≡ true) × (leb_ℤ (pos 0) b_reading ≡ true))

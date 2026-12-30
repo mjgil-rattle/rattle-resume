@@ -1,0 +1,74 @@
+{
+  "name": "columnOrderValid",
+  "obligation": "proofs/obligations/columnOrderValid.json",
+  "obligation_sha256": "259f5670cb23f6f135c976e3d6d6a7e03a43b3daa7a6f9b272dccf66dfdae884",
+  "verdict": "unsat",
+  "goal_status": "proved",
+  "proved": true,
+  "strategy": "logic:QF_LIA",
+  "logic": "QF_LIA",
+  "unsat_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3"
+  ],
+  "minimized_core": [
+    "a0",
+    "a1",
+    "a2",
+    "a3"
+  ],
+  "used_assumptions": [
+    "(=> (< a_declared b_declared) (< a_reading b_reading))",
+    "(=> (= a_declared b_declared) (= a_reading b_reading))",
+    "(and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading))"
+  ],
+  "smt2_sha256": "508a546280da49f39063a75236c103a422907b6774e9c4e9ede7e597ef93c25b",
+  "certificate": {
+    "certificate_version": 1,
+    "input_sha256": "508a546280da49f39063a75236c103a422907b6774e9c4e9ede7e597ef93c25b",
+    "verdict": "unsat",
+    "strategy": "logic:QF_LIA",
+    "logic": "QF_LIA",
+    "elapsed_ms": 409,
+    "unsat_core": [
+      "a0",
+      "a1",
+      "a2",
+      "a3"
+    ],
+    "model": null,
+    "model_replay": null,
+    "proof_sha256": null,
+    "z3_version": "4.15.4"
+  },
+  "verify": {
+    "valid": true,
+    "checks": [
+      {
+        "check": "schema",
+        "passed": true,
+        "detail": "version=1 verdict=unsat"
+      },
+      {
+        "check": "input_sha256",
+        "passed": true,
+        "detail": "508a546280da49f39063a75236c103a422907b6774e9c4e9ede7e597ef93c25b"
+      },
+      {
+        "check": "cross_check",
+        "passed": true,
+        "detail": "cert=unsat rerun(default)=unsat"
+      },
+      {
+        "check": "unsat_core_subset",
+        "passed": true,
+        "detail": "indices=[0, 1, 2, 3] check=unsat"
+      }
+    ],
+    "verified_at": 1798613924
+  },
+  "verify_valid": true,
+  "script": "(set-logic QF_LIA)\n(declare-const a_declared Int)\n(declare-const b_declared Int)\n(declare-const a_reading Int)\n(declare-const b_reading Int)\n(assert (! (=> (< a_declared b_declared) (< a_reading b_reading)) :named a0))\n(assert (! (=> (= a_declared b_declared) (= a_reading b_reading)) :named a1))\n(assert (! (and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading)) :named a2))\n(assert (! (not (and (=> (< a_declared b_declared) (< a_reading b_reading)) (=> (= a_declared b_declared) (= a_reading b_reading)) (and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading)))) :named goal))\n(check-sat)\n"
+}

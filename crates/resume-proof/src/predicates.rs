@@ -1,0 +1,332 @@
+//! Evaluators for the schema-v2 region predicates.
+//!
+//! The predicate definitions come from the single shared IR
+//! (`proofs/ir/predicates.json`); the same clauses are emitted into Z3
+//! obligations (`proofs/obligations/*.json`) and AnTT specs
+//! (`proofs/specs/*.antt`). This module only *evaluates* the IR: no predicate
+//! body is written by hand here.
+
+use anyhow::{bail, ensure, Context, Result};
+use resume_model::*;
+use std::collections::BTreeMap;
+
+/// The shared predicate IR, compiled into the checker.
+pub const IR_JSON: &str = include_str!("../../../proofs/ir/predicates.json");
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Value {
+    Int(i64),
+    Bool(bool),
+}
+
+impl Value {
+    fn int(&self) -> Result<i64> {
+        match self {
+            Value::Int(v) => Ok(*v),
+            _ => bail!("expected an integer"),
+        }
+    }
+    fn boolean(&self) -> Result<bool> {
+        match self {
+            Value::Bool(v) => Ok(*v),
+            _ => bail!("expected a boolean"),
+        }
+    }
+}
+
+/// A parsed S-expression of the IR expression language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Expr {
+    Int(i64),
+    Bool(bool),
+    Field(String),
+    Call(String, Vec<Expr>),
+}
+
+fn tokenize(text: &str) -> Vec<String> {
+    text.replace('(', " ( ")
+        .replace(')', " ) ")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+fn parse_atom(tok: &str) -> Expr {
+    if let Ok(n) = tok.parse::<i64>() {
+        return Expr::Int(n);
+    }
+    match tok {
+        "true" => Expr::Bool(true),
+        "false" => Expr::Bool(false),
+        _ => Expr::Field(tok.to_string()),
+    }
+}
+
+/// Parse one IR expression: `(op arg...)`, an atom, or a field name.
+pub fn parse(text: &str) -> Result<Expr> {
+    let tokens = tokenize(text);
+    let mut pos = 0usize;
+    fn item(tokens: &[String], pos: &mut usize) -> Result<Expr> {
+        let tok = tokens.get(*pos).context("unexpected end of expression")?;
+        *pos += 1;
+        if tok == "(" {
+            let head = tokens.get(*pos).context("missing operator")?.clone();
+            *pos += 1;
+            let mut args = vec![];
+            while tokens.get(*pos).map(String::as_str) != Some(")") {
+                args.push(item(tokens, pos)?);
+            }
+            *pos += 1;
+            Ok(Expr::Call(head, args))
+        } else if tok == ")" {
+            bail!("unexpected )")
+        } else {
+            Ok(parse_atom(tok))
+        }
+    }
+    let out = item(&tokens, &mut pos)?;
+    ensure!(pos == tokens.len(), "trailing tokens in IR expression");
+    Ok(out)
+}
+
+fn eval_int(expr: &Expr, env: &BTreeMap<&str, i64>) -> Result<i64> {
+    match expr {
+        Expr::Int(n) => Ok(*n),
+        Expr::Field(name) => env
+            .get(name.as_str())
+            .copied()
+            .with_context(|| format!("unbound field {name}")),
+        Expr::Call(op, args) => {
+            ensure!(args.len() == 2, "{op} takes two arguments");
+            let a = eval_int(&args[0], env)?;
+            let b = eval_int(&args[1], env)?;
+            Ok(match op.as_str() {
+                "+" => a + b,
+                "-" => a - b,
+                "*" => a * b,
+                _ => bail!("{op} is not an integer operator"),
+            })
+        }
+        other => bail!("not an integer expression: {other:?}"),
+    }
+}
+
+fn eval_bool(expr: &Expr, env: &BTreeMap<&str, i64>, bools: &BTreeMap<&str, bool>) -> Result<bool> {
+    match expr {
+        Expr::Bool(b) => Ok(*b),
+        Expr::Field(name) => bools
+            .get(name.as_str())
+            .copied()
+            .with_context(|| format!("unbound boolean field {name}")),
+        Expr::Call(op, args) => match op.as_str() {
+            "and" => {
+                for a in args {
+                    if !eval_bool(a, env, bools)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            "or" => {
+                for a in args {
+                    if eval_bool(a, env, bools)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            "not" => {
+                ensure!(args.len() == 1, "not takes one argument");
+                Ok(!eval_bool(&args[0], env, bools)?)
+            }
+            "=>" => {
+                ensure!(args.len() == 2, "=> takes two arguments");
+                Ok(!eval_bool(&args[0], env, bools)? || eval_bool(&args[1], env, bools)?)
+            }
+            "<=" | "<" | ">=" | ">" | "=" => {
+                ensure!(args.len() == 2, "{op} takes two arguments");
+                let a = eval_int(&args[0], env)?;
+                let b = eval_int(&args[1], env)?;
+                Ok(match op.as_str() {
+                    "<=" => a <= b,
+                    "<" => a < b,
+                    ">=" => a >= b,
+                    ">" => a > b,
+                    _ => a == b,
+                })
+            }
+            other => bail!("unknown boolean operator {other}"),
+        },
+        other => bail!("not a boolean expression: {other:?}"),
+    }
+}
+
+/// The predicate definitions loaded from the shared IR.
+pub struct Predicates {
+    by_name: BTreeMap<String, Vec<Expr>>,
+}
+
+impl Predicates {
+    /// Parse `proofs/ir/predicates.json`.
+    pub fn load() -> Result<Self> {
+        let ir: serde_json::Value = serde_json::from_str(IR_JSON)?;
+        let list = ir["predicates"]
+            .as_array()
+            .context("IR has no predicates")?;
+        let mut by_name = BTreeMap::new();
+        for pred in list {
+            let name = pred["name"].as_str().context("predicate without name")?;
+            let clauses = pred["clauses"]
+                .as_array()
+                .context("predicate without clauses")?;
+            let mut exprs = vec![];
+            for clause in clauses {
+                let text = clause["expr"].as_str().context("clause without expr")?;
+                exprs.push(parse(text)?);
+            }
+            by_name.insert(name.to_string(), exprs);
+        }
+        Ok(Self { by_name })
+    }
+
+    /// Evaluate every clause of `name` under `ints`/`bools`.
+    pub fn holds(
+        &self,
+        name: &str,
+        ints: &BTreeMap<&str, i64>,
+        bools: &BTreeMap<&str, bool>,
+    ) -> Result<bool> {
+        let clauses = self
+            .by_name
+            .get(name)
+            .with_context(|| format!("predicate {name} missing from IR"))?;
+        for clause in clauses {
+            if !eval_bool(clause, ints, bools)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn names(&self) -> Vec<&str> {
+        self.by_name.keys().map(String::as_str).collect()
+    }
+}
+
+fn predicates() -> Result<Predicates> {
+    Predicates::load()
+}
+
+/// The reading sequence of the plan: page-major, then left-to-right, then
+/// top-to-bottom, skipping a block after its first appearance (a synchronized
+/// sidebar repeats on later pages without changing the order).
+pub fn reading_sequence(plan: &Plan) -> Vec<usize> {
+    let mut seen = vec![false; plan.blocks.len()];
+    let mut out = vec![];
+    for page in 0..plan.pages {
+        let mut on_page: Vec<usize> = (0..plan.blocks.len())
+            .filter(|i| {
+                let b = &plan.blocks[*i];
+                b.page == page || b.repeat_pages.contains(&page)
+            })
+            .collect();
+        on_page.sort_by_key(|i| {
+            let b = &plan.blocks[*i];
+            (b.region.left, b.region.top, *i)
+        });
+        for i in on_page {
+            if !seen[i] {
+                seen[i] = true;
+                out.push(i);
+            }
+        }
+    }
+    // Any block that was never on a page is still part of the declared order.
+    for i in 0..plan.blocks.len() {
+        if !seen[i] {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// Reading rank of every block (0-based position in `reading_sequence`).
+pub fn reading_ranks(plan: &Plan) -> Vec<usize> {
+    let seq = reading_sequence(plan);
+    let mut rank = vec![0usize; plan.blocks.len()];
+    for (pos, idx) in seq.into_iter().enumerate() {
+        rank[idx] = pos;
+    }
+    rank
+}
+
+/// `columnOrderValid`: the Plan reading order equals the declared
+/// depth-first, left-to-right order over leaf regions (document order).
+pub fn column_order_valid(plan: &Plan) -> Result<bool> {
+    let preds = predicates()?;
+    let rank = reading_ranks(plan);
+    let n = plan.blocks.len();
+    for a in 0..n {
+        for b in (a + 1)..n {
+            let ints: BTreeMap<&str, i64> = BTreeMap::from([
+                ("a_declared", a as i64),
+                ("b_declared", b as i64),
+                ("a_reading", rank[a] as i64),
+                ("b_reading", rank[b] as i64),
+            ]);
+            if !preds.holds("columnOrderValid", &ints, &BTreeMap::new())? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Column index of a horizontal position among the resolved column frames.
+fn column_of(columns: &[(i64, i64)], left: i64) -> Option<usize> {
+    columns
+        .iter()
+        .position(|(l, r)| *l <= left && left < *r)
+        .or_else(|| columns.iter().position(|(_, r)| left < *r).map(|i| i))
+}
+
+/// `flowValid`: a flowing column fill is monotone downward within a column,
+/// restarts at the top of the next column, and continues on the first column
+/// of the next page.
+pub fn flow_valid(doc: &Document, p: &Profile, plan: &Plan) -> Result<bool> {
+    let regions = resume_layout::resolve(doc, p)?;
+    let columns: Vec<(i64, i64)> = regions
+        .group
+        .columns
+        .iter()
+        .map(|c| (c.left, c.right))
+        .collect();
+    if regions.group.flow != Flow::Flowing || columns.is_empty() {
+        return Ok(true);
+    }
+    let preds = predicates()?;
+    let seq = reading_sequence(plan);
+    let first_col = 0i64;
+    for pair in seq.windows(2) {
+        let a = &plan.blocks[pair[0]];
+        let b = &plan.blocks[pair[1]];
+        let a_col = column_of(&columns, a.region.left).context("block outside column frame")?;
+        let b_col = column_of(&columns, b.region.left).context("block outside column frame")?;
+        let col_top = p.body_top(!doc.header.is_empty(), b.page)
+            + if b.page == 0 { regions.band_height } else { 0 };
+        let ints: BTreeMap<&str, i64> = BTreeMap::from([
+            ("a_page", a.page as i64),
+            ("b_page", b.page as i64),
+            ("a_col", a_col as i64),
+            ("b_col", b_col as i64),
+            ("a_top", a.region.top),
+            ("b_top", b.region.top),
+            ("col_top", col_top),
+            ("first_col", first_col),
+        ]);
+        if !preds.holds("flowValid", &ints, &BTreeMap::new())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

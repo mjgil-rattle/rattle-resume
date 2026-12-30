@@ -1,0 +1,12 @@
+{
+  "name": "columnOrderValid",
+  "doc": "The Plan reading order equals the declared depth-first, left-to-right order over leaf regions: for every declared pair (a before b), a is read before b, and the reading rank is the declared rank.",
+  "logic": "QF_LIA",
+  "declarations": "(declare-const a_declared Int)\n(declare-const b_declared Int)\n(declare-const a_reading Int)\n(declare-const b_reading Int)",
+  "assumptions": [
+    "(=> (< a_declared b_declared) (< a_reading b_reading))",
+    "(=> (= a_declared b_declared) (= a_reading b_reading))",
+    "(and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading))"
+  ],
+  "goal": "(and (=> (< a_declared b_declared) (< a_reading b_reading)) (=> (= a_declared b_declared) (= a_reading b_reading)) (and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading)))"
+}

@@ -1,26 +1,68 @@
 {
   "ir_version": 1,
-  "description": "Shared predicate IR for the rattle→Typst parity spec. One description, two emitters: AnTT spec text and z3-proof-engine obligations. A predicate is a list of clauses; each clause is a bounded conjunction. The checker (Rust) and both proofs are generated from this file.",
+  "description": "Shared predicate IR for the rattle\u2192Typst parity spec. One description, two emitters: AnTT spec text and z3-proof-engine obligations. A predicate is a list of clauses; each clause is a bounded conjunction. The checker (Rust) and both proofs are generated from this file.",
   "predicates": [
     {
       "name": "regionValid",
       "doc": "Every child rect is inside its parent; siblings do not overlap except under overlay; a columns node's children tile its content box minus gutters.",
       "kind": "arithmetic",
       "fields": [
-        {"name": "p_left", "type": "Int"},
-        {"name": "p_top", "type": "Int"},
-        {"name": "p_right", "type": "Int"},
-        {"name": "p_bottom", "type": "Int"},
-        {"name": "c1_left", "type": "Int"},
-        {"name": "c1_top", "type": "Int"},
-        {"name": "c1_right", "type": "Int"},
-        {"name": "c1_bottom", "type": "Int"},
-        {"name": "c2_left", "type": "Int"},
-        {"name": "c2_top", "type": "Int"},
-        {"name": "c2_right", "type": "Int"},
-        {"name": "c2_bottom", "type": "Int"},
-        {"name": "gutter", "type": "Int"},
-        {"name": "overlay", "type": "Bool"}
+        {
+          "name": "p_left",
+          "type": "Int"
+        },
+        {
+          "name": "p_top",
+          "type": "Int"
+        },
+        {
+          "name": "p_right",
+          "type": "Int"
+        },
+        {
+          "name": "p_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "c1_left",
+          "type": "Int"
+        },
+        {
+          "name": "c1_top",
+          "type": "Int"
+        },
+        {
+          "name": "c1_right",
+          "type": "Int"
+        },
+        {
+          "name": "c1_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "c2_left",
+          "type": "Int"
+        },
+        {
+          "name": "c2_top",
+          "type": "Int"
+        },
+        {
+          "name": "c2_right",
+          "type": "Int"
+        },
+        {
+          "name": "c2_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "gutter",
+          "type": "Int"
+        },
+        {
+          "name": "overlay",
+          "type": "Bool"
+        }
       ],
       "clauses": [
         {
@@ -45,18 +87,54 @@
       "doc": "Every block's region equals exactly one leaf rect.",
       "kind": "arithmetic",
       "fields": [
-        {"name": "block_left", "type": "Int"},
-        {"name": "block_top", "type": "Int"},
-        {"name": "block_right", "type": "Int"},
-        {"name": "block_bottom", "type": "Int"},
-        {"name": "leaf1_left", "type": "Int"},
-        {"name": "leaf1_top", "type": "Int"},
-        {"name": "leaf1_right", "type": "Int"},
-        {"name": "leaf1_bottom", "type": "Int"},
-        {"name": "leaf2_left", "type": "Int"},
-        {"name": "leaf2_top", "type": "Int"},
-        {"name": "leaf2_right", "type": "Int"},
-        {"name": "leaf2_bottom", "type": "Int"}
+        {
+          "name": "block_left",
+          "type": "Int"
+        },
+        {
+          "name": "block_top",
+          "type": "Int"
+        },
+        {
+          "name": "block_right",
+          "type": "Int"
+        },
+        {
+          "name": "block_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "leaf1_left",
+          "type": "Int"
+        },
+        {
+          "name": "leaf1_top",
+          "type": "Int"
+        },
+        {
+          "name": "leaf1_right",
+          "type": "Int"
+        },
+        {
+          "name": "leaf1_bottom",
+          "type": "Int"
+        },
+        {
+          "name": "leaf2_left",
+          "type": "Int"
+        },
+        {
+          "name": "leaf2_top",
+          "type": "Int"
+        },
+        {
+          "name": "leaf2_right",
+          "type": "Int"
+        },
+        {
+          "name": "leaf2_bottom",
+          "type": "Int"
+        }
       ],
       "clauses": [
         {
@@ -68,6 +146,112 @@
           "name": "well-formed",
           "doc": "the block rect and the matched leaf are well-formed",
           "expr": "(and (<= block_left block_right) (<= block_top block_bottom) (<= leaf1_left leaf1_right) (<= leaf1_top leaf1_bottom))"
+        }
+      ]
+    },
+    {
+      "name": "columnOrderValid",
+      "doc": "The Plan reading order equals the declared depth-first, left-to-right order over leaf regions: for every declared pair (a before b), a is read before b, and the reading rank is the declared rank.",
+      "kind": "arithmetic",
+      "fields": [
+        {
+          "name": "a_declared",
+          "type": "Int"
+        },
+        {
+          "name": "b_declared",
+          "type": "Int"
+        },
+        {
+          "name": "a_reading",
+          "type": "Int"
+        },
+        {
+          "name": "b_reading",
+          "type": "Int"
+        }
+      ],
+      "clauses": [
+        {
+          "name": "declared-before-is-read-before",
+          "doc": "a declared earlier than b is read earlier than b",
+          "expr": "(=> (< a_declared b_declared) (< a_reading b_reading))"
+        },
+        {
+          "name": "same-declared-same-reading",
+          "doc": "equal declared positions have equal reading positions",
+          "expr": "(=> (= a_declared b_declared) (= a_reading b_reading))"
+        },
+        {
+          "name": "non-negative-ranks",
+          "doc": "ranks are zero-based indices",
+          "expr": "(and (<= 0 a_declared) (<= 0 b_declared) (<= 0 a_reading) (<= 0 b_reading))"
+        }
+      ]
+    },
+    {
+      "name": "flowValid",
+      "doc": "A flowing column fill is monotone downward within a column, restarts at the top of the next column, and continues on the first column of the next page.",
+      "kind": "arithmetic",
+      "fields": [
+        {
+          "name": "a_page",
+          "type": "Int"
+        },
+        {
+          "name": "b_page",
+          "type": "Int"
+        },
+        {
+          "name": "a_col",
+          "type": "Int"
+        },
+        {
+          "name": "b_col",
+          "type": "Int"
+        },
+        {
+          "name": "a_top",
+          "type": "Int"
+        },
+        {
+          "name": "b_top",
+          "type": "Int"
+        },
+        {
+          "name": "col_top",
+          "type": "Int"
+        },
+        {
+          "name": "first_col",
+          "type": "Int"
+        }
+      ],
+      "clauses": [
+        {
+          "name": "same-column-monotone-down",
+          "doc": "within one column on one page, the next block starts at or below the previous one",
+          "expr": "(=> (and (= a_page b_page) (= a_col b_col)) (<= a_top b_top))"
+        },
+        {
+          "name": "same-page-columns-forward",
+          "doc": "columns on a page are consumed left to right, never backwards",
+          "expr": "(=> (= a_page b_page) (<= a_col b_col))"
+        },
+        {
+          "name": "next-column-restarts-at-top",
+          "doc": "moving to the next column restarts at the column top",
+          "expr": "(=> (and (= a_page b_page) (< a_col b_col)) (= b_top col_top))"
+        },
+        {
+          "name": "next-page-first-column",
+          "doc": "a new page follows on the very next page and starts in the first column",
+          "expr": "(=> (< a_page b_page) (and (= b_page (+ a_page 1)) (= b_col first_col)))"
+        },
+        {
+          "name": "non-negative-geometry",
+          "doc": "pages, columns, tops are non-negative",
+          "expr": "(and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col))"
         }
       ]
     }

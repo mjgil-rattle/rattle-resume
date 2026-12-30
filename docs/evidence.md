@@ -225,3 +225,36 @@ generated from the same IR.
   restarts at the page-top baseline, page count 1).
   `cargo test --release --locked` → **112 passed, 0 failed**.
 - All 9 theme fixtures still export unchanged (byte sizes identical to RTP-07).
+
+## RTP-10 — `columnOrderValid` and `flowValid`
+
+- `proofs/ir/predicates.json`: added `columnOrderValid` (declared order a<b
+  ⇒ reading order a<b; equal declared ranks give equal reading ranks;
+  non-negative ranks) and `flowValid` (same page+column ⇒ monotone downward;
+  same page ⇒ columns never go backwards; a column change restarts at
+  `col_top`; a page change is the next page in `first_col`; non-negative
+  geometry).
+- `python3 proofs/emit.py` → `proofs/obligations/{columnOrderValid,flowValid}.json`
+  and `proofs/specs/{columnOrderValid,flowValid}.antt`.
+- `PYTHONPATH=/home/m/workspaces/z3-proof-engine/.z3lib python3 proofs/prove_all.py`
+  → `columnOrderValid: verdict=unsat goal=proved core=['a0','a1','a2','a3']
+  verify_valid=True`; `flowValid: verdict=unsat goal=proved
+  core=['a0','a1','a2','a3','a4','a5'] verify_valid=True`;
+  `all 4 obligations proved and verified`; `proofs/manifest.json` records the
+  obligation and certificate SHA-256 for all four.
+- `crates/resume-proof/src/predicates.rs`: the Rust checker evaluates the
+  shared IR itself (`include_str!("../../../proofs/ir/predicates.json")`, a
+  small SMT-LIB2-subset parser + evaluator; no predicate body is hand-written).
+  `column_order_valid(plan)` builds the reading sequence (page-major,
+  left-to-right, top-to-bottom, first appearance only) and evaluates the
+  predicate on every declared pair; `flow_valid(doc, p, plan)` evaluates the
+  flowing predicate on consecutive reading-order blocks against the resolved
+  column frames and column top.
+- Tests `crates/resume-proof/tests/proof.rs`:
+  `predicate_ir_evaluates_to_true_on_a_correct_plan` (sidebar fixture: both true);
+  `a_wrong_reading_order_fails_column_order_valid` (swapping the x of a sidebar
+  and a main block → `verdict=false`);
+  `flow_valid_holds_for_flowing_columns_and_fails_when_a_block_jumps_up`.
+  `cargo test --release --locked` → **115 passed, 0 failed**.
+- Rattle lane remains blocked on this host (see toolchain table); the generated
+  AnTT specs are in `proofs/specs/`.

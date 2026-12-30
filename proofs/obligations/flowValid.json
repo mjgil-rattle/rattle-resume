@@ -1,0 +1,14 @@
+{
+  "name": "flowValid",
+  "doc": "A flowing column fill is monotone downward within a column, restarts at the top of the next column, and continues on the first column of the next page.",
+  "logic": "QF_LIA",
+  "declarations": "(declare-const a_page Int)\n(declare-const b_page Int)\n(declare-const a_col Int)\n(declare-const b_col Int)\n(declare-const a_top Int)\n(declare-const b_top Int)\n(declare-const col_top Int)\n(declare-const first_col Int)",
+  "assumptions": [
+    "(=> (and (= a_page b_page) (= a_col b_col)) (<= a_top b_top))",
+    "(=> (= a_page b_page) (<= a_col b_col))",
+    "(=> (and (= a_page b_page) (< a_col b_col)) (= b_top col_top))",
+    "(=> (< a_page b_page) (and (= b_page (+ a_page 1)) (= b_col first_col)))",
+    "(and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col))"
+  ],
+  "goal": "(and (=> (and (= a_page b_page) (= a_col b_col)) (<= a_top b_top)) (=> (= a_page b_page) (<= a_col b_col)) (=> (and (= a_page b_page) (< a_col b_col)) (= b_top col_top)) (=> (< a_page b_page) (and (= b_page (+ a_page 1)) (= b_col first_col))) (and (<= 0 a_page) (<= 0 b_page) (<= 0 a_col) (<= 0 b_col) (<= 0 a_top) (<= 0 b_top) (<= 0 col_top) (<= 0 first_col)))"
+}

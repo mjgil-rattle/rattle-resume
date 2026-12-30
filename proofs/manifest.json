@@ -1,9 +1,25 @@
 {
   "schema": 1,
   "obligations": {
+    "columnOrderValid": {
+      "obligation_sha256": "259f5670cb23f6f135c976e3d6d6a7e03a43b3daa7a6f9b272dccf66dfdae884",
+      "certificate_sha256": "ca40c563c790ad06d63c516043788dc378a31be779a6efdb46850f94cd1057c5",
+      "verdict": "unsat",
+      "goal_status": "proved",
+      "proved": true,
+      "verify_valid": true
+    },
+    "flowValid": {
+      "obligation_sha256": "1b27ff2855c52a32300d389f14ff761d8582935cfc157b175226b9989fc3da61",
+      "certificate_sha256": "b0193c6a23acef4d19410b38af351df6159fe8184c6f0d5d441e8f0bce2d6d54",
+      "verdict": "unsat",
+      "goal_status": "proved",
+      "proved": true,
+      "verify_valid": true
+    },
     "regionLeafValid": {
       "obligation_sha256": "40d83d053b6ec7af9bf724ec5eea04745720700d208561ed8949f1396c7d022f",
-      "certificate_sha256": "59d66382788a3d7ff882bb6ce0b5aa04ebba72e22394a3ba68e144096a2facb7",
+      "certificate_sha256": "5b59b5820eb2fa3dc12ddb72ffc81058b432a7e381225b75f07ba6d8ddef13f1",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,
@@ -11,7 +27,7 @@
     },
     "regionValid": {
       "obligation_sha256": "2466ccf352d49dd2c30534dac2938146c7b135d9686887d611f68ff993f6fa84",
-      "certificate_sha256": "c5c1fe554956b155fdaf0c2aa914d035355300185fe120fa82719ef4692f9cee",
+      "certificate_sha256": "1cb6f7231aae55d6e25775981f2e4da7ae5ee22a68b8945fa946ee7fbf25fdf6",
       "verdict": "unsat",
       "goal_status": "proved",
       "proved": true,

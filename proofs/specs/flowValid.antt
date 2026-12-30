@@ -1,0 +1,9 @@
+-- Generated from proofs/ir/predicates.json by proofs/emit.py.
+-- Do not edit by hand; edit the IR and re-run the emitter.
+abbrev pub flowValid : ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → ℤ → Type 0
+flowValid a_page b_page a_col b_col a_top b_top col_top first_col =
+    (((a_page ≡ b_page) × (a_col ≡ b_col)) → (leb_ℤ a_top b_top ≡ true))
+  × ((a_page ≡ b_page) → (leb_ℤ a_col b_col ≡ true))
+  × (((a_page ≡ b_page) × (ltb_ℤ a_col b_col ≡ true)) → (b_top ≡ col_top))
+  × ((ltb_ℤ a_page b_page ≡ true) → ((b_page ≡ (a_page +ℤ (pos 1))) × (b_col ≡ first_col)))
+  × ((leb_ℤ (pos 0) a_page ≡ true) × (leb_ℤ (pos 0) b_page ≡ true) × (leb_ℤ (pos 0) a_col ≡ true) × (leb_ℤ (pos 0) b_col ≡ true) × (leb_ℤ (pos 0) a_top ≡ true) × (leb_ℤ (pos 0) b_top ≡ true) × (leb_ℤ (pos 0) col_top ≡ true) × (leb_ℤ (pos 0) first_col ≡ true))

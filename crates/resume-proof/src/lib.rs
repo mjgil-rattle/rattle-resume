@@ -1,4 +1,5 @@
 //! Layout evidence validation and the proved Rattle checker gate.
+pub mod predicates;
 mod rattle;
 use anyhow::{ensure, Context, Result};
 pub use rattle::{encode_rattle, run_rattle_check, PendingCheck, RattleChecker};

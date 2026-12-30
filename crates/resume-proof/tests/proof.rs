@@ -547,3 +547,83 @@ fn prebuilt_checker_accepts_examples_when_runnable() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn predicate_ir_evaluates_to_true_on_a_correct_plan() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/sidebar.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let preds = resume_proof::predicates::Predicates::load().unwrap();
+    assert!(preds.names().contains(&"columnOrderValid"));
+    assert!(preds.names().contains(&"flowValid"));
+    assert!(resume_proof::predicates::column_order_valid(&plan).unwrap());
+    assert!(resume_proof::predicates::flow_valid(&doc, &p, &plan).unwrap());
+}
+
+#[test]
+fn a_wrong_reading_order_fails_column_order_valid() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/sidebar.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let mut wrong = plan.clone();
+    // Swap the x positions of the first sidebar block and the first main
+    // block: the reading order no longer matches the declared order.
+    let mut sidebar = None;
+    let mut main = None;
+    for (i, b) in wrong.blocks.iter().enumerate() {
+        if sidebar.is_none() {
+            sidebar = Some(i);
+        } else if main.is_none() && b.region.left != wrong.blocks[sidebar.unwrap()].region.left {
+            main = Some(i);
+        }
+    }
+    let (s, m) = (sidebar.unwrap(), main.unwrap());
+    let left = wrong.blocks[s].region.left;
+    wrong.blocks[s].region.left = wrong.blocks[m].region.left;
+    wrong.blocks[m].region.left = left;
+    assert!(!resume_proof::predicates::column_order_valid(&wrong).unwrap());
+}
+
+#[test]
+fn flow_valid_holds_for_flowing_columns_and_fails_when_a_block_jumps_up() {
+    let mut doc = Document::single(Block::bullet("b0", vec![Span::plain("Flow item")], 1));
+    for i in 1..60 {
+        doc.blocks.push(Block::bullet(
+            &format!("b{i}"),
+            vec![Span::plain("Flow item")],
+            1,
+        ));
+    }
+    doc.schema = 2;
+    let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
+    let refs: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let mut layout_node = LayoutNode::columns(
+        &[1, 1],
+        0,
+        vec![
+            LayoutNode::leaf(&refs[..30]),
+            LayoutNode::leaf(&refs[30..]),
+        ],
+    );
+    layout_node.flow = Some(Flow::Flowing);
+    doc.layout = Some(layout_node);
+    let mut p = Profile::default();
+    p.max_pages = 1;
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    assert!(resume_proof::predicates::flow_valid(&doc, &p, &plan).unwrap());
+    // Push a block in column 2 down so it is no longer at the column top.
+    let mut wrong = plan.clone();
+    let mid = (p.margin + (p.width - p.margin)) / 2;
+    let target = wrong
+        .blocks
+        .iter()
+        .position(|b| b.region.left >= mid)
+        .unwrap();
+    wrong.blocks[target].region.top += 500;
+    assert!(!resume_proof::predicates::flow_valid(&doc, &p, &wrong).unwrap());
+}
