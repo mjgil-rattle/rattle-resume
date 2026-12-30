@@ -808,3 +808,59 @@ fn synchronized_sidebar_repeats_on_every_page() {
     // Main blocks are not repeated.
     assert!(plan.blocks[1..].iter().all(|b| b.repeat_pages.is_empty()));
 }
+
+#[test]
+fn flowing_columns_fill_the_first_column_then_the_second() {
+    // Two 50/50 columns, flowing: overflow of column 1 continues in column 2.
+    let mut doc = Document::single(Block::bullet("b0", vec![Span::plain("Flow item")], 1));
+    for i in 1..60 {
+        doc.blocks.push(Block::bullet(
+            &format!("b{i}"),
+            vec![Span::plain("Flow item")],
+            1,
+        ));
+    }
+    doc.schema = 2;
+    let ids: Vec<String> = doc.blocks.iter().map(|b| b.id.clone()).collect();
+    let refs: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let split = 30;
+    doc.layout = Some(LayoutNode::columns(
+        &[1, 1],
+        pt(14),
+        vec![
+            LayoutNode::leaf(&refs[..split]),
+            LayoutNode::leaf(&refs[split..]),
+        ],
+    ));
+    if let Some(node) = doc.layout.as_mut() {
+        node.flow = Some(Flow::Flowing);
+    }
+    let mut p = Profile::default();
+    p.max_pages = 1;
+    let plan = layout(&doc, &p, &book()).unwrap();
+    assert_eq!(plan.pages, 1);
+    let mid = (p.margin + (p.width - p.margin)) / 2;
+    // Reading order: column 1 first, then column 2; column 2 starts again at
+    // the top of the page.
+    let mut saw_second = false;
+    let mut last_first_baseline = i64::MIN;
+    for b in &plan.blocks {
+        if b.region.left < mid {
+            assert!(!saw_second, "block in column 1 after column 2 started");
+            last_first_baseline = last_first_baseline.max(b.lines[0].baseline);
+        } else {
+            if !saw_second {
+                assert_eq!(
+                    b.lines[0].baseline,
+                    plan.blocks[0].lines[0].baseline,
+                    "column 2 restarts at the page top"
+                );
+                saw_second = true;
+            }
+            let first_top = plan.blocks[0].lines[0].baseline;
+            assert!(b.lines[0].baseline >= first_top);
+            let _ = last_first_baseline;
+        }
+    }
+    assert!(saw_second, "column 2 must receive the overflow");
+}

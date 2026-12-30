@@ -517,78 +517,157 @@ pub fn layout(doc: &Document, p: &Profile, book: &FontBook) -> Result<Plan> {
         col_of.iter().all(|c| *c != usize::MAX),
         "layout does not place every block"
     );
-    let mut prepared = Vec::with_capacity(doc.blocks.len());
-    for (idx, b) in doc.blocks.iter().enumerate() {
-        let (left, right) = frame_of[idx];
-        prepared.push(
-            prepare(b, p, book, left, right)
-                .with_context(|| format!("planning {}", b.id))?,
-        );
-    }
+    let flowing = regions.group.flow == Flow::Flowing && regions.group.columns.len() > 1;
     let mut placed: Vec<Option<PlannedBlock>> = vec![None; doc.blocks.len()];
     let band_height = regions.band_height;
-    // Place the fixed band content first, stacked from the page top.
-    let mut band_y = 0i64;
-    for idx in &band_indices {
-        let h = prepared[*idx].region.bottom;
-        let mut block = take_planned(&mut prepared, *idx);
-        translate(&mut block, band_y, 0);
-        band_y += h;
-        placed[*idx] = Some(block);
-    }
-    ensure!(
-        band_y <= band_height,
-        "bleed band content is {:.2} pt tall but the band is {:.2} pt",
-        band_y as f64 / GRID as f64,
-        band_height as f64 / GRID as f64
-    );
     let mut max_page = 0usize;
-    for indices in per_column.iter() {
+    if flowing {
+        // Flowing columns: the blocks of every column concatenate in declared
+        // reading order and fill each column to the page bottom, then the next
+        // column, then the next page.
+        let mut order: Vec<(usize, usize)> = vec![];
+        for (ci, indices) in per_column.iter().enumerate() {
+            for idx in indices {
+                order.push((ci, *idx));
+            }
+        }
+        let columns = &regions.group.columns;
         let mut page = 0usize;
+        let mut col = 0usize;
         let mut y = p.body_top(!doc.header.is_empty(), 0) + band_height;
+        let mut start_y = y;
         let mut i = 0;
-        while i < indices.len() {
+        while i < order.len() {
+            // keep_next chains and shared page_groups move as one unit.
             let mut end = i;
-            while end + 1 < indices.len()
-                && (doc.blocks[indices[end]].keep_next
-                    || doc.blocks[indices[end]]
+            while end + 1 < order.len()
+                && (doc.blocks[order[end].1].keep_next
+                    || doc.blocks[order[end].1]
                         .page_group
                         .as_ref()
                         .is_some_and(|group| {
-                            doc.blocks[indices[end + 1]].page_group.as_ref() == Some(group)
+                            doc.blocks[order[end + 1].1].page_group.as_ref() == Some(group)
                         }))
             {
                 end += 1;
             }
-            let height: i64 = indices[i..=end]
-                .iter()
-                .map(|idx| prepared[*idx].region.bottom)
-                .sum();
-            if y + height > p.height - p.vmargin() {
-                page += 1;
-                y = p.body_top(!doc.header.is_empty(), page);
-            }
-            ensure!(
-                y + height <= p.height - p.vmargin(),
-                "{}: kept group is taller than usable page",
-                prepared[indices[i]].id
-            );
-            ensure!(
-                page < p.max_pages,
-                "{}: page budget {} exceeded; no accepted layout found",
-                prepared[indices[i]].id,
-                p.max_pages
-            );
-            for idx in &indices[i..=end] {
-                let h = prepared[*idx].region.bottom;
-                let mut block = take_planned(&mut prepared, *idx);
-                translate(&mut block, y, page);
-                placed[*idx] = Some(block);
-                y += h;
+            // The unit is laid out in the current column frame; if it does not
+            // fit, it moves to the next column (re-prepared for that width).
+            loop {
+                let frame = (columns[col].left, columns[col].right);
+                let mut units = Vec::with_capacity(end - i + 1);
+                let mut height = 0i64;
+                for (_, idx) in &order[i..=end] {
+                    let b = &doc.blocks[*idx];
+                    let block = prepare(b, p, book, frame.0, frame.1)
+                        .with_context(|| format!("planning {}", b.id))?;
+                    height += block.region.bottom;
+                    units.push(block);
+                }
+                if y + height <= p.height - p.vmargin() {
+                    for (slot, mut block) in units.into_iter().enumerate() {
+                        let h = block.region.bottom;
+                        translate(&mut block, y, page);
+                        placed[order[i + slot].1] = Some(block);
+                        y += h;
+                    }
+                    break;
+                }
+                // Doesn't fit: a column that already holds content ends here;
+                // an empty column means the unit is taller than a column.
+                ensure!(
+                    y > start_y,
+                    "{}: kept group is taller than a column",
+                    doc.blocks[order[i].1].id
+                );
+                col += 1;
+                if col == columns.len() {
+                    col = 0;
+                    page += 1;
+                }
+                ensure!(
+                    page < p.max_pages,
+                    "{}: page budget {} exceeded; no accepted layout found",
+                    doc.blocks[order[i].1].id,
+                    p.max_pages
+                );
+                y = p.body_top(!doc.header.is_empty(), page) + if page == 0 { band_height } else { 0 };
+                start_y = y;
             }
             i = end + 1;
         }
-        max_page = max_page.max(page);
+        max_page = page;
+    } else {
+        let mut prepared = Vec::with_capacity(doc.blocks.len());
+        for (idx, b) in doc.blocks.iter().enumerate() {
+            let (left, right) = frame_of[idx];
+            prepared.push(
+                prepare(b, p, book, left, right)
+                    .with_context(|| format!("planning {}", b.id))?,
+            );
+        }
+        // Place the fixed band content first, stacked from the page top.
+        let mut band_y = 0i64;
+        for idx in &band_indices {
+            let h = prepared[*idx].region.bottom;
+            let mut block = take_planned(&mut prepared, *idx);
+            translate(&mut block, band_y, 0);
+            band_y += h;
+            placed[*idx] = Some(block);
+        }
+        ensure!(
+            band_y <= band_height,
+            "bleed band content is {:.2} pt tall but the band is {:.2} pt",
+            band_y as f64 / GRID as f64,
+            band_height as f64 / GRID as f64
+        );
+        for indices in per_column.iter() {
+            let mut page = 0usize;
+            let mut y = p.body_top(!doc.header.is_empty(), 0) + band_height;
+            let mut i = 0;
+            while i < indices.len() {
+                let mut end = i;
+                while end + 1 < indices.len()
+                    && (doc.blocks[indices[end]].keep_next
+                        || doc.blocks[indices[end]]
+                            .page_group
+                            .as_ref()
+                            .is_some_and(|group| {
+                                doc.blocks[indices[end + 1]].page_group.as_ref() == Some(group)
+                            }))
+                {
+                    end += 1;
+                }
+                let height: i64 = indices[i..=end]
+                    .iter()
+                    .map(|idx| prepared[*idx].region.bottom)
+                    .sum();
+                if y + height > p.height - p.vmargin() {
+                    page += 1;
+                    y = p.body_top(!doc.header.is_empty(), page);
+                }
+                ensure!(
+                    y + height <= p.height - p.vmargin(),
+                    "{}: kept group is taller than usable page",
+                    prepared[indices[i]].id
+                );
+                ensure!(
+                    page < p.max_pages,
+                    "{}: page budget {} exceeded; no accepted layout found",
+                    prepared[indices[i]].id,
+                    p.max_pages
+                );
+                for idx in &indices[i..=end] {
+                    let h = prepared[*idx].region.bottom;
+                    let mut block = take_planned(&mut prepared, *idx);
+                    translate(&mut block, y, page);
+                    placed[*idx] = Some(block);
+                    y += h;
+                }
+                i = end + 1;
+            }
+            max_page = max_page.max(page);
+        }
     }
     let mut blocks = placed
         .into_iter()

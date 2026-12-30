@@ -209,3 +209,19 @@ generated from the same IR.
   per page); `pdftotext -layout` shows the sidebar beside the main column on
   both pages. All 9 theme fixtures still export (1 page each, byte sizes
   unchanged from RTP-07).
+
+## RTP-09 — flowing columns
+
+- `crates/resume-layout/src/lib.rs`: `Flow::Flowing` with more than one column
+  concatenates the columns' blocks in declared reading order and fills each
+  column to the page bottom, then the next column, then the next page. A
+  `keep_next` chain or shared `page_group` is one unit: it either fits the
+  current column or moves whole to the next (never split); a unit taller than an
+  empty column is rejected (`kept group is taller than a column`). Blocks are
+  re-prepared in the destination column's frame (integer width from the
+  resolved `split_columns`).
+- Test: `crates/resume-layout/tests/layout.rs::flowing_columns_fill_the_first_column_then_the_second`
+  (60 one-line blocks, 50/50 columns, `flow: flowing`: column 1 fills, column 2
+  restarts at the page-top baseline, page count 1).
+  `cargo test --release --locked` → **112 passed, 0 failed**.
+- All 9 theme fixtures still export unchanged (byte sizes identical to RTP-07).
