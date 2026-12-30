@@ -401,7 +401,7 @@ fn export_verify_and_tamper_detection_with_a_supplied_checker() {
     assert!(stderr(&missing).contains("a proved checker is required"));
 
     let data = manifest(&bundle);
-    assert_eq!(data["schema"], 1);
+    assert_eq!(data["schema"], SCHEMA);
     assert_eq!(data["pages"], 1);
     assert_eq!(
         data["rattle_checker_digest"],

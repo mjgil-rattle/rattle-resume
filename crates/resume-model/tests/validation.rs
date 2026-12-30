@@ -113,8 +113,10 @@ fn margins_require_at_least_half_inch_on_all_sides() {
 #[test]
 fn schema_and_header_shape_are_validated() {
     let mut doc = Document::single(Block::bullet("b", vec![Span::plain("Text")], 1));
-    doc.schema = 2;
+    doc.schema = SCHEMA + 1;
     assert!(doc.validate().unwrap_err().to_string().contains("schema"));
+    doc.schema = 1;
+    assert!(doc.validate().is_ok());
     doc.schema = SCHEMA;
 
     doc.header = vec![HeaderCell {
@@ -298,8 +300,10 @@ fn block_spacing_is_bounded() {
 fn profile_schema_pages_and_dimensions_are_bounded() {
     let mut p = Profile::default();
     assert!(p.validate().is_ok());
-    p.schema = 2;
+    p.schema = SCHEMA + 1;
     assert!(p.validate().is_err());
+    p.schema = 1;
+    assert!(p.validate().is_ok());
     p.schema = SCHEMA;
 
     p.max_pages = 0;
@@ -548,4 +552,114 @@ fn row_and_section_helpers_validate_as_expected() {
     assert!(doc.validate().is_ok());
     doc.blocks[0].keep_next = false;
     assert!(doc.validate().is_err());
+}
+
+fn layout_doc(ids: &[&str]) -> Document {
+    let mut doc = Document::single(Block::bullet(ids[0], vec![Span::plain("Body text")], 1));
+    doc.blocks.clear();
+    for id in ids {
+        doc.blocks
+            .push(Block::bullet(id, vec![Span::plain("Body text")], 1));
+    }
+    doc.schema = SCHEMA;
+    doc
+}
+
+#[test]
+fn layout_tree_accepts_a_valid_two_column_tree() {
+    let mut doc = layout_doc(&["skills", "education", "work"]);
+    doc.layout = Some(two_columns(
+        &["skills"],
+        &["education", "work"],
+        &[32, 68],
+        pt(14),
+        Flow::Synchronized,
+    ));
+    assert!(doc.validate().is_ok());
+    // A layout tree is only legal in schema 2.
+    doc.schema = 1;
+    assert!(doc.validate().unwrap_err().to_string().contains("schema 2"));
+    doc.schema = SCHEMA;
+    assert!(doc.validate().is_ok());
+}
+
+#[test]
+fn layout_tree_rejects_unknown_ids_missing_ids_and_duplicates() {
+    let mut doc = layout_doc(&["a", "b"]);
+    // id order must equal document order
+    doc.layout = Some(two_columns(&["b"], &["a"], &[50, 50], 0, Flow::Synchronized));
+    assert!(doc.validate().unwrap_err().to_string().contains("document order"));
+    // unknown id
+    doc.layout = Some(two_columns(&["a"], &["b", "zzz"], &[50, 50], 0, Flow::Synchronized));
+    assert!(doc.validate().unwrap_err().to_string().contains("unknown block id"));
+    // a block in two leaves
+    doc.layout = Some(two_columns(&["a"], &["a", "b"], &[50, 50], 0, Flow::Synchronized));
+    assert!(doc.validate().unwrap_err().to_string().contains("two leaves"));
+    // a missing block
+    doc.layout = Some(two_columns(&["a"], &[], &[50, 50], 0, Flow::Synchronized));
+    assert!(doc.validate().is_err());
+}
+
+#[test]
+fn layout_tree_rejects_bad_column_fields_and_names() {
+    let mut doc = layout_doc(&["a", "b"]);
+    // widths must match children
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
+    tree.children[0].widths = Some(vec![100]);
+    doc.layout = Some(tree);
+    assert!(doc.validate().unwrap_err().to_string().contains("widths"));
+
+    // zero weight
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
+    tree.children[0].widths = Some(vec![0, 100]);
+    doc.layout = Some(tree);
+    assert!(doc.validate().unwrap_err().to_string().contains("positive"));
+
+    // duplicate names
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
+    tree.children[0].children[1].name = Some("sidebar".into());
+    doc.layout = Some(tree);
+    assert!(doc.validate()
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate region name"));
+
+    // gutter out of bounds
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], pt(200), Flow::Synchronized);
+    doc.layout = Some(tree.clone());
+    assert!(doc.validate().unwrap_err().to_string().contains("gutter"));
+    tree.children[0].gutter = Some(0);
+    doc.layout = Some(tree);
+    assert!(doc.validate().is_ok());
+
+    // the duplicate-name child is named "main"; renamed, the tree is valid
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
+    tree.children[0].children[0].children[0].ids = vec!["a".into()];
+    doc.layout = Some(tree.clone());
+    assert!(doc.validate().is_ok());
+
+    // a blocks leaf must carry ids, and only a leaf may carry them
+    let mut tree = two_columns(&["a"], &["b"], &[50, 50], 0, Flow::Synchronized);
+    tree.children[0].children[0].children[0].ids.clear();
+    doc.layout = Some(tree);
+    assert!(doc.validate().unwrap_err().to_string().contains("ids"));
+}
+
+#[test]
+fn layout_tree_rejects_deep_and_unknown_fields() {
+    let mut doc = layout_doc(&["a"]);
+    let mut node = LayoutNode::leaf(&["a"]);
+    for _ in 0..9 {
+        node = LayoutNode {
+            kind: NodeKind::Stack,
+            children: vec![node],
+            ..LayoutNode::default()
+        };
+    }
+    doc.layout = Some(node);
+    assert!(doc.validate().unwrap_err().to_string().contains("deeper"));
+
+    let json = r#"{"kind":"stack","children":[{"kind":"blocks","ids":["a"],"bogus":1}]}"#;
+    let parsed: Result<LayoutNode, _> = serde_json::from_str(json);
+    assert!(parsed.is_err(), "unknown layout fields must be rejected");
 }

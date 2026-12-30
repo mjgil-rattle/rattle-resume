@@ -156,6 +156,7 @@ fn rr1_encoding_encodes_labels_right_fields_and_headers() {
             },
         ],
         blocks: vec![row, bullet],
+        layout: None,
     };
     let p = Profile::default();
     let plan = layout(&doc, &p, &book).unwrap();

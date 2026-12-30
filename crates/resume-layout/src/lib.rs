@@ -1,4 +1,6 @@
 //! Deterministic, restricted line and page planning. The result is a proposal for Lean.
+mod regions;
+pub use regions::{resolve, split_columns, Column, Frame, Group, Regions};
 use anyhow::{bail, ensure, Context, Result};
 use resume_fonts::{fits, run_bounds, width, FontBook};
 use resume_model::*;

@@ -1,11 +1,16 @@
 //! Versioned semantic input and immutable layout data. All geometry is 1/4096 PDF pt.
+mod layout;
+pub use layout::*;
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 pub const GRID: i64 = 4096;
-pub const SCHEMA: u32 = 1;
+/// Current schema: v1 flat document, v2 adds the `layout` region tree.
+pub const SCHEMA: u32 = 2;
+/// Oldest accepted schema.
+pub const SCHEMA_MIN: u32 = 1;
 pub const fn pt(n: i64) -> i64 {
     n * GRID
 }
@@ -135,6 +140,8 @@ pub struct Document {
     #[serde(default)]
     pub header: Vec<HeaderCell>,
     pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutNode>,
 }
 impl Document {
     pub fn single(block: Block) -> Self {
@@ -144,10 +151,18 @@ impl Document {
             profile: None,
             header: vec![],
             blocks: vec![block],
+            layout: None,
         }
     }
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.schema == SCHEMA, "unsupported document schema");
+        ensure!(
+            (SCHEMA_MIN..=SCHEMA).contains(&self.schema),
+            "unsupported document schema"
+        );
+        ensure!(
+            self.layout.is_none() || self.schema >= 2,
+            "document schema 2 is required for a layout tree"
+        );
         ensure!(
             !self.blocks.is_empty() && self.blocks.len() <= 192,
             "document needs 1..192 blocks"
@@ -254,6 +269,9 @@ impl Document {
             !self.blocks.last().unwrap().keep_next,
             "last block cannot keep next"
         );
+        if let Some(layout) = &self.layout {
+            validate_layout(layout, self)?;
+        }
         for c in &self.header {
             ensure!(
                 !c.lines.is_empty() && c.lines.len() <= 3,
@@ -371,7 +389,7 @@ impl Default for Profile {
 impl Profile {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.schema == SCHEMA && (1..=20).contains(&self.max_pages),
+            (SCHEMA_MIN..=SCHEMA).contains(&self.schema) && (1..=20).contains(&self.max_pages),
             "invalid profile schema/page budget"
         );
         ensure!(
