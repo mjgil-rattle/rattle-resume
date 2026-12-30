@@ -680,3 +680,30 @@ fn image_decorations_require_the_matching_asset_digest() {
     let error = resume_pdf::emit_with_assets(&accepted, &book, &bad).unwrap_err().to_string();
     assert!(error.contains("digest differs"), "{error}");
 }
+
+#[test]
+fn theme_preset_applies_profile_layout_and_decorations_to_a_plain_document() {
+    let theme_json = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../themes/sidebar.json"
+    ))
+    .unwrap();
+    let theme: Theme = serde_json::from_slice(&theme_json).unwrap();
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/resume.json")).unwrap();
+    let merged = theme.apply(&doc);
+    assert_eq!(merged.schema, SCHEMA);
+    assert_eq!(merged.decorations.len(), 1);
+    assert_eq!(merged.blocks.len(), doc.blocks.len());
+    // Blocks are reordered into the layout's declared leaf order.
+    let ids: Vec<String> = merged.blocks.iter().map(|b| b.id.clone()).collect();
+    assert_eq!(ids, leaf_order(merged.layout.clone().unwrap()));
+    for name in ["classic", "moderncv", "deedy"] {
+        let path = format!(
+            "{}/../../themes/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let theme: Theme = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(theme.name, name);
+    }
+}

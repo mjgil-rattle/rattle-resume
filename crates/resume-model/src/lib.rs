@@ -4,6 +4,7 @@ pub use layout::*;
 use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 pub const GRID: i64 = 4096;
@@ -661,6 +662,73 @@ impl RegionDecoration {
         }
     }
 }
+/// Depth-first left-to-right block ids of a layout tree's leaves.
+pub fn leaf_order(layout: LayoutNode) -> Vec<String> {
+    let mut out = vec![];
+    fn visit(node: LayoutNode, out: &mut Vec<String>) {
+        if node.kind == NodeKind::Blocks {
+            out.extend(node.ids);
+        }
+        for child in node.children {
+            visit(child, out);
+        }
+    }
+    visit(layout, &mut out);
+    out
+}
+
+/// A reviewed theme preset: profile + layout tree + decorations as data.
+///
+/// `rattle-resume export --theme <name> --input DOC` applies a preset to a
+/// document (the input's blocks and header stay; the preset supplies the
+/// profile, the layout tree and the decorations).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theme {
+    pub name: String,
+    pub profile: Profile,
+    pub layout: LayoutNode,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decorations: Vec<RegionDecoration>,
+}
+
+impl Theme {
+    /// Apply the preset to a document: schema 2, the preset's profile, layout
+    /// and decorations; blocks and header are kept.
+    pub fn apply(&self, doc: &Document) -> Document {
+        let mut merged = doc.clone();
+        merged.schema = SCHEMA;
+        merged.profile = Some(self.profile.clone());
+        merged.layout = Some(self.layout.clone());
+        merged.decorations = self.decorations.clone();
+        // `validate_layout` requires the blocks to be listed in declared
+        // document order (the layout's depth-first left-to-right leaf order),
+        // so reorder the flat block list to the layout's leaf order.
+        let order = leaf_order(self.layout.clone());
+        if order.len() == merged.blocks.len() {
+            let mut by_id: BTreeMap<String, Block> = merged
+                .blocks
+                .iter()
+                .map(|b| (b.id.clone(), b.clone()))
+                .collect();
+            if order.iter().all(|id| by_id.contains_key(id)) {
+                merged.blocks = order
+                    .into_iter()
+                    .filter_map(|id| by_id.remove(&id))
+                    .collect();
+            }
+        }
+        merged
+    }
+    /// Validate the preset against the document it will be applied to.
+    pub fn validate(&self, doc: &Document) -> Result<()> {
+        ensure!(!self.name.is_empty(), "theme name is empty");
+        self.profile.validate()?;
+        let merged = self.apply(doc);
+        merged.validate()
+    }
+}
+
 /// `#rrggbb` lower-case hex colour.
 pub fn validate_color(color: &str) -> Result<()> {
     ensure!(

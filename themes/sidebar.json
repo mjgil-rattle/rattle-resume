@@ -1,0 +1,81 @@
+{
+  "name": "sidebar",
+  "profile": {
+    "schema": 2,
+    "max_pages": 2,
+    "margin": 172032
+  },
+  "layout": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "columns",
+        "widths": [
+          30,
+          70
+        ],
+        "gutter": 65536,
+        "flow": "synchronized",
+        "children": [
+          {
+            "kind": "stack",
+            "children": [
+              {
+                "kind": "blocks",
+                "ids": [
+                  "skills",
+                  "skill-1",
+                  "skill-2",
+                  "skill-3",
+                  "skill-4",
+                  "open-source",
+                  "oss-1",
+                  "oss-2"
+                ]
+              }
+            ],
+            "name": "sidebar"
+          },
+          {
+            "kind": "stack",
+            "children": [
+              {
+                "kind": "blocks",
+                "ids": [
+                  "education",
+                  "edu-school",
+                  "edu-degree",
+                  "edu-honors",
+                  "edu-cert",
+                  "work",
+                  "work-1-company",
+                  "work-1-role",
+                  "work-1-b1",
+                  "work-1-b2",
+                  "work-1-b3",
+                  "work-2-company",
+                  "work-2-role",
+                  "work-2-b1",
+                  "work-2-b2",
+                  "work-2-b3",
+                  "work-3-company",
+                  "work-3-role",
+                  "work-3-b1",
+                  "work-3-b2"
+                ]
+              }
+            ],
+            "name": "main"
+          }
+        ]
+      }
+    ]
+  },
+  "decorations": [
+    {
+      "kind": "fill",
+      "region": "sidebar",
+      "color": "#f2f4f7"
+    }
+  ]
+}

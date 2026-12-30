@@ -1,0 +1,87 @@
+{
+  "name": "moderncv",
+  "profile": {
+    "schema": 2,
+    "max_pages": 2,
+    "margin": 163840
+  },
+  "layout": {
+    "kind": "stack",
+    "children": [
+      {
+        "kind": "columns",
+        "widths": [
+          30,
+          70
+        ],
+        "gutter": 57344,
+        "flow": "synchronized",
+        "children": [
+          {
+            "kind": "stack",
+            "children": [
+              {
+                "kind": "blocks",
+                "ids": [
+                  "skills",
+                  "skill-1",
+                  "skill-2",
+                  "skill-3",
+                  "skill-4",
+                  "open-source",
+                  "oss-1",
+                  "oss-2"
+                ]
+              }
+            ],
+            "name": "sidebar"
+          },
+          {
+            "kind": "stack",
+            "children": [
+              {
+                "kind": "blocks",
+                "ids": [
+                  "education",
+                  "edu-school",
+                  "edu-degree",
+                  "edu-honors",
+                  "edu-cert",
+                  "work",
+                  "work-1-company",
+                  "work-1-role",
+                  "work-1-b1",
+                  "work-1-b2",
+                  "work-1-b3",
+                  "work-2-company",
+                  "work-2-role",
+                  "work-2-b1",
+                  "work-2-b2",
+                  "work-2-b3",
+                  "work-3-company",
+                  "work-3-role",
+                  "work-3-b1",
+                  "work-3-b2"
+                ]
+              }
+            ],
+            "name": "main"
+          }
+        ]
+      }
+    ]
+  },
+  "decorations": [
+    {
+      "kind": "fill",
+      "region": "sidebar",
+      "color": "#eef2f7"
+    },
+    {
+      "kind": "image",
+      "region": "sidebar",
+      "asset": "avatar.png",
+      "sha256": "0dc82bc869e541df667251f621f3f79e4638063f50609043e5a3987d92bd7e56"
+    }
+  ]
+}

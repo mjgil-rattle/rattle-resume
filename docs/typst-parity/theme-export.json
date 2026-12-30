@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "tool": "scripts/theme_export_check.py",
+  "command": "python3 scripts/theme_export_check.py",
+  "themes": [
+    {
+      "theme": "academic",
+      "theme_file": "themes/academic.json",
+      "fixture": "examples/themes/academic.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": true,
+      "ok": true
+    },
+    {
+      "theme": "classic",
+      "theme_file": "themes/classic.json",
+      "fixture": "examples/themes/classic.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": true,
+      "ok": true
+    },
+    {
+      "theme": "compact",
+      "theme_file": "themes/compact.json",
+      "fixture": "examples/themes/compact.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": true,
+      "ok": true
+    },
+    {
+      "theme": "deedy",
+      "theme_file": "themes/deedy.json",
+      "fixture": "examples/themes/deedy.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": null,
+      "ok": true
+    },
+    {
+      "theme": "engineering",
+      "theme_file": "themes/engineering.json",
+      "fixture": "examples/themes/engineering.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": null,
+      "ok": true
+    },
+    {
+      "theme": "modern-deedy",
+      "theme_file": "themes/modern-deedy.json",
+      "fixture": "examples/themes/modern-deedy.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": null,
+      "ok": true
+    },
+    {
+      "theme": "moderncv",
+      "theme_file": "themes/moderncv.json",
+      "fixture": "examples/themes/moderncv.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": null,
+      "ok": true
+    },
+    {
+      "theme": "sb2nov",
+      "theme_file": "themes/sb2nov.json",
+      "fixture": "examples/themes/sb2nov.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": true,
+      "ok": true
+    },
+    {
+      "theme": "sidebar",
+      "theme_file": "themes/sidebar.json",
+      "fixture": "examples/themes/sidebar.json",
+      "export_ok": true,
+      "same_bytes_as_fixture": true,
+      "audit": "column_order_valid=true flow_valid=true",
+      "audit_ok": true,
+      "resume_json_ok": null,
+      "ok": true
+    }
+  ]
+}

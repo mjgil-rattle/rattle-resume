@@ -349,3 +349,29 @@ generated from the same IR.
   artifacts) is written through the same digest map in `export` (the
   `export`/`verify` gate itself still needs the x86-64 checker, blocked on this
   host as recorded above).
+
+## RTP-14 — theme presets
+
+- `themes/<name>.json` for the 9 presets (`classic`, `moderncv`, `sb2nov`,
+  `engineering`, `deedy`, `modern-deedy`, `sidebar`, `compact`, `academic`):
+  each is `{ name, profile, layout, decorations? }` generated from the
+  corresponding fixture's profile/layout/decorations.
+- `resume-model::Theme` (`profile`, `layout`, `decorations`) with `apply(doc)`
+  (sets schema 2, profile, layout, decorations and reorders the flat blocks to
+  the layout's `leaf_order` — `validate_layout` requires document order) and
+  `validate(doc)`.
+- `crates/resume-cli/src/themes.rs`: `list`, `load` (name must equal file stem),
+  `apply_to`; CLI `rattle-resume themes [--themes-dir DIR]` prints the 9 names;
+  `export`, `export-pdf`, `export-rattle` accept `--theme NAME [--themes-dir]`.
+- `scripts/theme_export_check.py` → `docs/typst-parity/theme-export.json` 9
+  rows, 0 failed: for each theme `export-pdf --theme <name>` on the fixture
+  produces byte-identical PDF to the plain fixture export, `audit-pdf` accepts
+  (`column_order_valid=true flow_valid=true`), and `export-pdf --theme <name>
+  --input examples/resume.json` succeeds for the four single-column themes.
+  Command: `python3 scripts/theme_export_check.py`.
+- Test `theme_preset_applies_profile_layout_and_decorations_to_a_plain_document`
+  (`crates/resume-proof/tests/proof.rs`); `cargo test --release --locked` →
+  **118 passed, 0 failed**.
+- Blocker unchanged: `export --theme` into a bundle needs the x86-64 proved
+  checker (`rattle-resume export ... --rattle-checker`) which cannot run on
+  this aarch64 host; `export-pdf`/`export-rattle` do run and were exercised.

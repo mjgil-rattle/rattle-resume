@@ -1,5 +1,6 @@
 mod audit;
 mod bundle;
+mod themes;
 use anyhow::{ensure, Context, Result};
 use resume_fonts::FontBook;
 use resume_model::*;
@@ -37,7 +38,12 @@ fn export(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
     let out = PathBuf::from(options.remove("--out").context("--out is required")?);
-    let doc: Document = bundle::read_json(&input)?;
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let mut doc: Document = bundle::read_json(&input)?;
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
     let mut p = match options.remove("--profile") {
         Some(path) => bundle::read_json(Path::new(&path))?,
         None => doc.profile.clone().unwrap_or_default(),
@@ -215,7 +221,12 @@ fn export_rattle(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
     let out = PathBuf::from(options.remove("--out").context("--out is required")?);
-    let doc: Document = bundle::read_json(&input)?;
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let mut doc: Document = bundle::read_json(&input)?;
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
     let mut p = match options.remove("--profile") {
         Some(path) => bundle::read_json(Path::new(&path))?,
         None => doc.profile.clone().unwrap_or_default(),
@@ -275,7 +286,12 @@ fn export_pdf(args: &[String]) -> Result<()> {
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
     let out = PathBuf::from(options.remove("--out").context("--out is required")?);
     let assets_dir = options.remove("--assets").map(PathBuf::from);
-    let doc: Document = bundle::read_json(&input)?;
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let mut doc: Document = bundle::read_json(&input)?;
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
     let mut p = match options.remove("--profile") {
         Some(path) => bundle::read_json(Path::new(&path))?,
         None => doc.profile.clone().unwrap_or_default(),
@@ -332,6 +348,13 @@ fn audit_pdf(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn themes_cmd(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    ensure!(options.is_empty(), "unknown themes options");
+    themes::print_list(&dir)
+}
+
 fn check(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let rr1 = PathBuf::from(options.remove("--input").context("--input is required")?);
@@ -356,6 +379,7 @@ fn main() {
         Some("verify") if args.len() >= 2 => verify(&args[1..]),
         Some("check") => check(&args[1..]),
         Some("audit-pdf") => audit_pdf(&args[1..]),
+        Some("themes") => themes_cmd(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
                 "{}",
@@ -371,6 +395,8 @@ fn main() {
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume themes [--themes-dir DIR]\n\
+                 export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
                  rattle-resume profile\n\n\
                  Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
