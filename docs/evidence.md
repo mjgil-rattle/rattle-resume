@@ -258,3 +258,19 @@ generated from the same IR.
   `cargo test --release --locked` → **115 passed, 0 failed**.
 - Rattle lane remains blocked on this host (see toolchain table); the generated
   AnTT specs are in `proofs/specs/`.
+
+## RTP-11 — reading-order audit
+
+- New CLI command `rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf`
+  (`crates/resume-cli/src/main.rs::audit_pdf`): lays out the document, runs
+  `audit::audit_pdf` (structure, fonts, glyph geometry, links, and normalized
+  `pdftotext -raw` text vs. the declared reading order) and evaluates
+  `column_order_valid` / `flow_valid` from the shared predicate IR.
+- `scripts/reading_order_audit.py` (executable): for each of the 9 theme
+  fixtures runs `export-pdf` then `audit-pdf`, records the results in
+  `docs/typst-parity/reading-order.json`.
+  Command: `python3 scripts/reading_order_audit.py` →
+  `classic: matched ... academic: matched`, `wrote
+  docs/typst-parity/reading-order.json with 9 rows; 0 failed`.
+- Every theme: `pages=1; searchable text and reading order matched;
+  column_order_valid=true flow_valid=true`.

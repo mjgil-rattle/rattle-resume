@@ -265,6 +265,38 @@ fn export_pdf(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn audit_pdf(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let pdf = PathBuf::from(options.remove("--pdf").context("--pdf is required")?);
+    let doc: Document = bundle::read_json(&input)?;
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    ensure!(options.is_empty(), "unknown audit-pdf options");
+    let book = FontBook::bundled()?;
+    let plan = resume_layout::layout(&doc, &p, &book)?;
+    let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
+    let bytes = std::fs::read(&pdf)?;
+    let report = audit::audit_pdf(&pdf, &bytes, accepted.document(), accepted.profile(), accepted.plan())?;
+    let order = resume_proof::predicates::column_order_valid(accepted.plan())?;
+    let flow = resume_proof::predicates::flow_valid(accepted.document(), accepted.profile(), accepted.plan())?;
+    print!("{report}");
+    println!(
+        "column_order_valid={} flow_valid={}",
+        if order { "true" } else { "false" },
+        if flow { "true" } else { "false" }
+    );
+    if !order || !flow {
+        anyhow::bail!("region predicate rejected the plan");
+    }
+    Ok(())
+}
+
 fn check(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let rr1 = PathBuf::from(options.remove("--input").context("--input is required")?);
@@ -288,6 +320,7 @@ fn main() {
         Some("export-pdf") => export_pdf(&args[1..]),
         Some("verify") if args.len() >= 2 => verify(&args[1..]),
         Some("check") => check(&args[1..]),
+        Some("audit-pdf") => audit_pdf(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
                 "{}",
@@ -302,6 +335,7 @@ fn main() {
                  rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
+                 rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume profile\n\n\
                  Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
