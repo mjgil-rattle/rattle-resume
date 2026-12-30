@@ -642,3 +642,41 @@ fn decoration_contained_accepts_the_sidebar_fill_and_rejects_an_escaping_fill() 
     wrong.decorations[0].decoration.rect.right = p.width + 10;
     assert!(!resume_proof::predicates::decoration_contained(&doc, &p, &wrong).unwrap());
 }
+
+#[test]
+fn image_decorations_require_the_matching_asset_digest() {
+    let doc: Document =
+        serde_json::from_str(include_str!("../../../examples/themes/moderncv.json")).unwrap();
+    let p = doc.profile.clone().unwrap_or_default();
+    let book = FontBook::bundled().unwrap();
+    let plan = layout(&doc, &p, &book).unwrap();
+    let image = plan
+        .decorations
+        .iter()
+        .find(|d| d.decoration.image.is_some())
+        .expect("moderncv has an avatar image decoration");
+    let reference = image.decoration.image.as_ref().unwrap();
+    assert_eq!(reference.asset, "avatar.png");
+    assert_eq!(reference.sha256.len(), 64);
+    assert!(resume_proof::predicates::decoration_contained(&doc, &p, &plan).unwrap());
+    // Emitting without the asset bytes fails: the image cannot be dropped.
+    let accepted = resume_proof::accepted_from_layout_owned(doc.clone(), p.clone(), plan.clone(), String::new());
+    let error = resume_pdf::emit(&accepted, &book).unwrap_err().to_string();
+    assert!(error.contains("image asset avatar.png"), "{error}");
+    // With the exact bytes, the digest matches and emission succeeds.
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/themes/assets/avatar.png"
+    ))
+    .unwrap();
+    assert_eq!(resume_model::digest(&bytes), reference.sha256);
+    let mut assets = std::collections::HashMap::new();
+    assets.insert(reference.asset.clone(), bytes);
+    let pdf = resume_pdf::emit_with_assets(&accepted, &book, &assets).unwrap();
+    assert!(pdf.windows(7).any(|w| w == b"XObject"));
+    // A tampered asset is rejected.
+    let mut bad = assets.clone();
+    bad.insert(reference.asset.clone(), b"not the image".to_vec());
+    let error = resume_pdf::emit_with_assets(&accepted, &book, &bad).unwrap_err().to_string();
+    assert!(error.contains("digest differs"), "{error}");
+}

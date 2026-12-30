@@ -237,10 +237,44 @@ fn export_rattle(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Load the asset bytes an image decoration declares.
+///
+/// `assets_dir` defaults to `assets/` next to the input document. Each asset
+/// name must be a plain file name (validated when the document is validated);
+/// the bytes are only used if their SHA-256 equals the declared digest.
+fn load_assets(
+    doc: &Document,
+    input: &Path,
+    explicit_dir: Option<PathBuf>,
+) -> Result<std::collections::HashMap<String, Vec<u8>>> {
+    let mut assets = std::collections::HashMap::new();
+    let dir = explicit_dir.unwrap_or_else(|| {
+        input
+            .parent()
+            .map(|p| p.join("assets"))
+            .unwrap_or_else(|| PathBuf::from("assets"))
+    });
+    for d in &doc.decorations {
+        if let RegionDecoration::Image { asset, sha256, .. } = d {
+            let path = dir.join(asset);
+            let bytes = std::fs::read(&path)
+                .with_context(|| format!("read image asset {}", path.display()))?;
+            ensure!(
+                resume_model::digest(&bytes) == *sha256,
+                "image asset {} digest differs from its declaration",
+                asset
+            );
+            assets.insert(asset.clone(), bytes);
+        }
+    }
+    Ok(assets)
+}
+
 fn export_pdf(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
     let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let assets_dir = options.remove("--assets").map(PathBuf::from);
     let doc: Document = bundle::read_json(&input)?;
     let mut p = match options.remove("--profile") {
         Some(path) => bundle::read_json(Path::new(&path))?,
@@ -250,11 +284,12 @@ fn export_pdf(args: &[String]) -> Result<()> {
         p.max_pages = max.parse()?;
     }
     ensure!(options.is_empty(), "unknown export-pdf options");
+    let assets = load_assets(&doc, &input, assets_dir)?;
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
     let pages = accepted.plan().pages;
-    let bytes = resume_pdf::emit(&accepted, &book)?;
+    let bytes = resume_pdf::emit_with_assets(&accepted, &book, &assets)?;
     std::fs::write(&out, &bytes)?;
     println!(
         "Exported PDF ({} bytes, {} page(s)): {}",
@@ -332,7 +367,7 @@ fn main() {
             println!(
                 "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume export-rattle --input DOC.json --out FILE.rr1 [--profile PROFILE.json] [--max-pages N]\n\
-                 rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N] [--assets DIR]\n\
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\

@@ -245,14 +245,76 @@ fn decoration_fill(d: &Decoration) -> Result<Option<krilla::paint::Fill>> {
     Ok(None)
 }
 
-fn decorations(surface: &mut Surface<'_>, items: &[Decoration]) -> Result<()> {
+/// Load an image decoration's asset: the bytes must be the exact file whose
+/// SHA-256 is recorded, and PNG/JPEG are embedded as XObjects.
+fn load_image(
+    image_ref: &ImageRef,
+    assets: &HashMap<String, Vec<u8>>,
+) -> Result<krilla::image::Image> {
+    let bytes = assets
+        .get(&image_ref.asset)
+        .with_context(|| format!("image asset {} is not in the bundle", image_ref.asset))?;
+    let digest = resume_model::digest(bytes);
+    ensure!(
+        digest == image_ref.sha256,
+        "image asset {} digest differs from the declaration",
+        image_ref.asset
+    );
+    let lower = image_ref.asset.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        krilla::image::Image::from_png(bytes.clone().into(), false)
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        krilla::image::Image::from_jpeg(bytes.clone().into(), false)
+    } else {
+        anyhow::bail!("unsupported image asset type: {}", image_ref.asset);
+    }
+    .map_err(|error| anyhow::anyhow!("image {}: {error}", image_ref.asset))
+}
+
+/// Draw a prepared image into the decoration rect (the current transform
+/// scales the unit image to the rect).
+fn draw_image(surface: &mut Surface<'_>, d: &Decoration, image: krilla::image::Image) {
+    let width = f(d.rect.right - d.rect.left);
+    let height = f(d.rect.bottom - d.rect.top);
+    let transform = krilla::geom::Transform::from_row(
+        width,
+        0.0,
+        0.0,
+        -height,
+        f(d.rect.left),
+        f(d.rect.bottom),
+    );
+    surface.push_transform(&transform);
+    surface.draw_image(image, krilla::geom::Size::from_wh(1.0, 1.0).unwrap());
+    surface.pop();
+}
+
+fn decorations(
+    surface: &mut Surface<'_>,
+    items: &[Decoration],
+    assets: &HashMap<String, Vec<u8>>,
+) -> Result<()> {
     if items.is_empty() {
         return Ok(());
+    }
+    // Resolve and validate every item first: a bad image digest must fail
+    // before any tagged content is opened.
+    let mut images = Vec::with_capacity(items.len());
+    for d in items {
+        if let Some(image_ref) = &d.image {
+            images.push(Some(load_image(image_ref, assets)?));
+        } else {
+            images.push(None);
+        }
     }
     surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(
         ArtifactType::Layout,
     )));
-    for d in items {
+    for (d, image) in items.iter().zip(images) {
+        if let Some(image) = image {
+            draw_image(surface, d, image);
+            continue;
+        }
         if let Some(fill) = decoration_fill(d)? {
             let mut path = PathBuilder::new();
             path.push_rect(rect(d.rect)?);
@@ -287,13 +349,23 @@ fn decorations(surface: &mut Surface<'_>, items: &[Decoration]) -> Result<()> {
 }
 
 pub fn emit(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
-    emit_with(accepted, book, true, true, false)
+    emit_with(accepted, book, &HashMap::new(), true, true, false)
+}
+
+/// Emit the PDF while resolving image decorations from `assets` (asset name to
+/// file bytes; the bytes must hash to the decoration's recorded SHA-256).
+pub fn emit_with_assets(
+    accepted: &AcceptedPlan,
+    book: &FontBook,
+    assets: &HashMap<String, Vec<u8>>,
+) -> Result<Vec<u8>> {
+    emit_with(accepted, book, assets, true, true, false)
 }
 
 /// Replay the serialization used by bundles exported before batched/Krilla
 /// content-stream compression.
 pub fn emit_legacy(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>> {
-    emit_with(accepted, book, false, false, true)
+    emit_with(accepted, book, &HashMap::new(), false, false, true)
 }
 
 /// Previous compact encoding: absolute per-cluster glyph placement followed by
@@ -305,6 +377,7 @@ pub fn emit_compact(accepted: &AcceptedPlan, book: &FontBook) -> Result<Vec<u8>>
 fn emit_with(
     accepted: &AcceptedPlan,
     book: &FontBook,
+    assets: &HashMap<String, Vec<u8>>,
     batch: bool,
     compress_content_streams: bool,
     xmp_metadata: bool,
@@ -361,7 +434,7 @@ fn emit_with(
             .filter(|d| d.pages.contains(&page_index))
             .map(|d| d.decoration.clone())
             .collect();
-        decorations(&mut surface, &page_decorations)?;
+        decorations(&mut surface, &page_decorations, assets)?;
         for h in plan.header.iter().filter(|h| h.page == page_index) {
             let mut group = TagGroup::new(Tag::P);
             for r in &h.runs {
@@ -376,7 +449,7 @@ fn emit_with(
                     group.push(child);
                 }
             }
-            decorations(&mut surface, &h.rules)?;
+            decorations(&mut surface, &h.rules, assets)?;
             if page_index == 0 {
                 tree.push(group);
             }
@@ -424,8 +497,8 @@ fn emit_with(
             } else {
                 tree.push(group);
             }
-            decorations(&mut surface, &b.markers)?;
-            decorations(&mut surface, &b.rules)?;
+            decorations(&mut surface, &b.markers, assets)?;
+            decorations(&mut surface, &b.rules, assets)?;
         }
         surface.finish();
         page.finish();

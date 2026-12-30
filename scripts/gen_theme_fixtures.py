@@ -17,6 +17,8 @@ SRC = ROOT / "examples/resume.json"
 OUT = ROOT / "examples/themes"
 
 GRID = 4096
+# SHA-256 of examples/themes/assets/avatar.png (an 8x8 solid-colour PNG).
+AVATAR_SHA256 = "0dc82bc869e541df667251f621f3f79e4638063f50609043e5a3987d92bd7e56"
 
 
 def pt(n: float) -> int:
@@ -289,6 +291,17 @@ def build():
     )
     docs["sidebar"]["decorations"] = [
         {"kind": "fill", "region": "sidebar", "color": "#f2f4f7"}
+    ]
+
+    # moderncv: sidebar fill plus an avatar image in the sidebar region (RTP-13).
+    docs["moderncv"]["decorations"] = [
+        {"kind": "fill", "region": "sidebar", "color": "#eef2f7"},
+        {
+            "kind": "image",
+            "region": "sidebar",
+            "asset": "avatar.png",
+            "sha256": AVATAR_SHA256,
+        },
     ]
 
     # compact: single column, small margin, small leading.

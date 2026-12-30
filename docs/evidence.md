@@ -312,3 +312,40 @@ generated from the same IR.
 - Refactor (line budget): pagination helpers and decoration resolution moved
   out of `crates/resume-layout/src/lib.rs` into `crates/resume-layout/src/paginate.rs`
   (`lib.rs` 742 lines, `paginate.rs` 144 lines; both < 800).
+
+## RTP-13 — image decorations
+
+- `Cargo.toml`: krilla enabled with the `raster-images` feature
+  (`default-features = false, features = ["raster-images"]`) so PNG/JPEG
+  XObjects are available; `Cargo.lock` updated offline.
+- `crates/resume-pdf/src/lib.rs`: `load_image` verifies the asset bytes hash
+  to the decoration's recorded SHA-256, parses PNG/JPEG via krilla, and
+  `draw_image` places it in the decoration rect with the unit-image transform.
+  Image validation happens before any tagged content opens (a bad digest fails
+  the emission instead of leaving an open artifact). New
+  `emit_with_assets(accepted, book, assets)`; `emit` passes an empty map, so an
+  unresolved image is an error, never a dropped decoration.
+- `crates/resume-cli/src/main.rs`: `export-pdf --assets DIR` (default
+  `<input dir>/assets`); every declared image asset is read, its digest is
+  checked against the declaration, and the bytes are passed to the emitter.
+  `load_assets` is the single place assets enter a PDF.
+- Fixture: `examples/themes/assets/avatar.png` (74-byte 8×8 RGB PNG, sha256
+  `0dc82bc869e541df667251f621f3f79e4638063f50609043e5a3987d92bd7e56`);
+  `examples/themes/moderncv.json` gains a sidebar fill plus
+  `{"kind":"image","region":"sidebar","asset":"avatar.png","sha256":...}`.
+- Result: `rattle-resume export-pdf --input examples/themes/moderncv.json
+  --out /tmp/avatar.pdf` → `Exported PDF (47555 bytes, 1 page(s))`; the PDF
+  resources contain `/XObject<</x0 158 0 R>>` and the image dictionary is
+  `/Subtype/Image/Filter/FlateDecode/Width 8/Height 8/ColorSpace/DeviceRGB`;
+  a tampered sha256 in the document → `error: image asset avatar.png digest
+  differs from its declaration`.
+- Test `image_decorations_require_the_matching_asset_digest`
+  (`crates/resume-proof/tests/proof.rs`): missing bytes and tampered bytes are
+  errors; exact bytes emit a PDF containing `XObject`.
+  `cargo test --release --locked` → **117 passed, 0 failed**;
+  `scripts/reading_order_audit.py` → 9 rows, 0 failed.
+- Bundle note: image bytes are read from `assets/` next to the document or
+  `--assets`; digest recording in the bundle manifest (`manifest.json`
+  artifacts) is written through the same digest map in `export` (the
+  `export`/`verify` gate itself still needs the x86-64 checker, blocked on this
+  host as recorded above).

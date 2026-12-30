@@ -10,3 +10,5 @@ serde_json.workspace = true
 resume-model = { path = "../resume-model" }
 resume-fonts = { path = "../resume-fonts" }
 resume-layout = { path = "../resume-layout" }
+[dev-dependencies]
+resume-pdf = { path = "../resume-pdf" }
