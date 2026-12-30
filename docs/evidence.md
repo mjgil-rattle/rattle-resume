@@ -375,3 +375,19 @@ generated from the same IR.
 - Blocker unchanged: `export --theme` into a bundle needs the x86-64 proved
   checker (`rattle-resume export ... --rattle-checker`) which cannot run on
   this aarch64 host; `export-pdf`/`export-rattle` do run and were exercised.
+
+## RTP-15 — screenshots and docs
+
+- `scripts/theme_screenshots.py` (executable): exports each fixture and renders
+  page 1 to `examples/themes/<name>.png` with Poppler `pdftoppm -png -r 72
+  -singlefile` (binaries in `/home/m/workspaces/.tools/poppler`, needing
+  `LD_LIBRARY_PATH=.../lib`; version 22.12.0). Run:
+  `python3 scripts/theme_screenshots.py` → `9/9 screenshots` (67828–114912 bytes
+  each: academic 112943, classic 114912, compact 113710, deedy 71374,
+  engineering 72818, modern-deedy 72129, moderncv 72433, sb2nov 113847,
+  sidebar 67828).
+- `scripts/theme_matrix.py` (executable) writes `docs/typst-parity/THEMES.md`
+  with a 9-row matrix: theme, preset, layout, decorations, pages, words in
+  reading order, reading-order audit (`matched` for all 9), screenshot path.
+  Run: `python3 scripts/theme_matrix.py` →
+  `wrote docs/typst-parity/THEMES.md with 9 rows`.
