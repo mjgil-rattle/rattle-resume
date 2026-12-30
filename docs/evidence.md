@@ -516,3 +516,24 @@ generated from the same IR.
   9 rows 0 failed; `python3 scripts/theme_export_check.py` 9 rows 0 failed;
   `python3 scripts/theme_matrix.py` 9 rows; `python3 scripts/theme_screenshots.py`
   9/9; `cargo test --release --locked` → **121 passed, 0 failed**.
+
+## RTP-24 — final audit
+
+- `scripts/final_audit.py` (executable) checks:
+  RTP-01..RTP-23 task statuses + an evidence section each; 6 obligations,
+  6 specs, 6 smt2, 6 certificates and the manifest (all `proved` +
+  `verify_valid`); 9 `themes/*.json`, 9 fixture JSON + 9 PNG screenshots;
+  `docs/typst-parity/{THEMES.md,VERIFICATION.md,baselines.json,reading-order.json,theme-export.json}`;
+  branch-edited source files < 800 lines; scripts executable; and runs the
+  gate commands (`cargo test --release --locked`, reading-order audit, theme
+  export check, theme matrix, theme screenshots, z3 corpus `--verify`).
+- Result: `python3 scripts/final_audit.py` → every check `ok`,
+  `FINAL AUDIT PASSED` (exit 0).
+- `cargo test --release --locked` → **121 passed, 0 failed**;
+  `cargo fmt --all -- --check` clean; `cargo clippy --release --locked
+  --all-targets` — new-code lints fixed, only pre-existing style lints remain.
+- Bundle artifact set is 19 files (13 original + 6 certificates); workflow
+  tests updated to match.
+- Outstanding host blockers (recorded, unchanged): `typst` absent (Typst
+  baselines column null), x86-64 Rattle checker/kit not runnable on aarch64
+  (`cargo rattle prove`, bundle-level `export`/`verify` gate, Rattle lane).

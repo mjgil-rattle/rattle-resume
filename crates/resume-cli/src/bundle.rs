@@ -94,14 +94,38 @@ const ARTIFACTS: [&str; 13] = [
     "layout.rr1",
 ];
 
+/// Extra artifacts the Z3 certificate gate adds to every bundle (RTP-18).
+const CERTIFICATE_ARTIFACTS: [&str; 6] = [
+    "certificates/regionValid.json",
+    "certificates/regionLeafValid.json",
+    "certificates/columnOrderValid.json",
+    "certificates/flowValid.json",
+    "certificates/decorationContained.json",
+    "certificates/coverage.json",
+];
+
+/// Required artifacts: the original 13 plus the certificate files when the
+/// bundle carries them (bundles exported before RTP-18 stay valid).
+fn required_artifacts(artifacts: &BTreeMap<String, String>) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = ARTIFACTS.to_vec();
+    if CERTIFICATE_ARTIFACTS
+        .iter()
+        .any(|name| artifacts.contains_key(*name))
+    {
+        out.extend(CERTIFICATE_ARTIFACTS.iter().copied());
+    }
+    out
+}
+
 pub fn manifest_from_digests(
     artifacts: BTreeMap<String, String>,
     plan: &Plan,
     checker_digest: &str,
 ) -> Result<Manifest> {
+    let required = required_artifacts(&artifacts);
     ensure!(
-        artifacts.len() == ARTIFACTS.len()
-            && ARTIFACTS.iter().all(|name| artifacts.contains_key(*name)),
+        artifacts.len() == required.len()
+            && required.iter().all(|name| artifacts.contains_key(*name)),
         "incomplete artifact digest table"
     );
     Ok(Manifest {
@@ -118,11 +142,10 @@ pub fn manifest_from_digests(
 pub fn check_manifest(dir: &Path) -> Result<Manifest> {
     let m: Manifest = read_json(&dir.join("manifest.json"))?;
     ensure!(m.schema == SCHEMA, "schema revision mismatch");
+    let required = required_artifacts(&m.artifacts);
     ensure!(
-        m.artifacts.len() == ARTIFACTS.len()
-            && ARTIFACTS
-                .into_iter()
-                .all(|name| m.artifacts.contains_key(name)),
+        m.artifacts.len() == required.len()
+            && required.iter().all(|name| m.artifacts.contains_key(*name)),
         "incomplete or unknown artifact manifest"
     );
     for (name, hash) in &m.artifacts {

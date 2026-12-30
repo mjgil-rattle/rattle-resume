@@ -408,7 +408,7 @@ fn export_verify_and_tamper_detection_with_a_supplied_checker() {
         digest(&std::fs::read(&checker).unwrap())
     );
     assert_eq!(data["pdf_encoding"], "fast");
-    assert_eq!(data["artifacts"].as_object().unwrap().len(), 13);
+    assert_eq!(data["artifacts"].as_object().unwrap().len(), 19);
     assert!(data["guarantee"]
         .as_str()
         .unwrap()
@@ -632,7 +632,7 @@ fn every_manifest_artifact_is_tamper_detected() {
         .keys()
         .cloned()
         .collect();
-    assert_eq!(artifacts.len(), 13);
+    assert_eq!(artifacts.len(), 19);
     for (index, name) in artifacts.iter().enumerate() {
         let bundle = temp.join(format!("tampered-{index}"));
         copy_tree(&base, &bundle);
@@ -967,7 +967,7 @@ fn example_cv_bundle_contains_expected_artifact_set_and_links() {
     assert_ok(&output, "export");
     let data = manifest(&bundle);
     assert_eq!(data["pages"], 2);
-    assert_eq!(data["artifacts"].as_object().unwrap().len(), 13);
+    assert_eq!(data["artifacts"].as_object().unwrap().len(), 19);
     let audit = std::fs::read_to_string(bundle.join("pdf-audit.txt")).unwrap();
     assert!(audit.contains("pages=2"));
     let verified = run_with_checker(&["verify", bundle.to_str().unwrap()], &checker);
