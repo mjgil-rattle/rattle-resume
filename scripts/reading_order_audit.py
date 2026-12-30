@@ -51,7 +51,9 @@ def main():
                 "theme": name,
                 "fixture": f"examples/themes/{name}.json",
                 "export_rc": exported.returncode,
-                "export": exported.stdout.strip(),
+                # The temp directory is random; record the deterministic part
+                # only so re-running the audit produces the same file.
+                "export": exported.stdout.strip().split(": ")[0],
             }
             if exported.returncode == 0:
                 audited = run([str(BIN), "audit-pdf", "--input", str(fixture), "--pdf", str(pdf)])
