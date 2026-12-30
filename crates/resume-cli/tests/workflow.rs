@@ -977,3 +977,38 @@ fn example_cv_bundle_contains_expected_artifact_set_and_links() {
 
 #[allow(dead_code)]
 fn _unused(_: BTreeMap<String, String>) {}
+
+#[test]
+fn export_bundles_image_assets_with_their_declared_digest() {
+    let temp = temp_dir("assets");
+    let checker = fake_checker(&temp, "true", "true");
+    let bundle = temp.join("bundle");
+    let output = run_with_checker(
+        &[
+            "export",
+            "--input",
+            "examples/themes/moderncv.json",
+            "--out",
+            bundle.to_str().unwrap(),
+            "--assets",
+            "examples/themes/assets",
+        ],
+        &checker,
+    );
+    assert_ok(&output, "export");
+    let data = manifest(&bundle);
+    let declared = "0dc82bc869e541df667251f621f3f79e4638063f50609043e5a3987d92bd7e56";
+    assert_eq!(data["artifacts"]["assets/avatar.png"], declared);
+    assert_eq!(
+        std::fs::read(bundle.join("assets/avatar.png")).unwrap(),
+        std::fs::read(root().join("examples/themes/assets/avatar.png")).unwrap()
+    );
+    // A bundle asset is tamper-checked like every other artifact.
+    let mut bytes = std::fs::read(bundle.join("assets/avatar.png")).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(bundle.join("assets/avatar.png"), &bytes).unwrap();
+    let verify = run_with_checker(&["verify", bundle.to_str().unwrap()], &checker);
+    assert!(!verify.status.success());
+    assert!(stderr(&verify).contains("artifact digest mismatch"));
+    let _ = std::fs::remove_dir_all(&temp);
+}

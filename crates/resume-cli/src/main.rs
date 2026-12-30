@@ -53,8 +53,10 @@ fn export(args: &[String]) -> Result<()> {
         p.max_pages = max.parse()?;
     }
     let checker_option = options.remove("--rattle-checker");
+    let assets_dir = options.remove("--assets").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown export options");
     let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
+    let assets = load_assets(&doc, &input, assets_dir)?;
     let book = FontBook::bundled()?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
@@ -68,9 +70,18 @@ fn export(args: &[String]) -> Result<()> {
             &staging,
         )?;
         let mut artifacts = BTreeMap::new();
-        let pdf = resume_pdf::emit(&accepted, &book)?;
+        let pdf = resume_pdf::emit_with_assets(&accepted, &book, &assets)?;
         artifacts.insert("resume.pdf".into(), digest(&pdf));
         std::fs::write(staging.join("resume.pdf"), &pdf)?;
+        // Image assets declared by the document travel in the bundle with
+        // their SHA-256 digests (the same digest the decoration declares).
+        if !assets.is_empty() {
+            std::fs::create_dir(staging.join("assets"))?;
+            for (name, bytes) in &assets {
+                std::fs::write(staging.join("assets").join(name), bytes)?;
+                artifacts.insert(format!("assets/{name}"), digest(bytes));
+            }
+        }
         let pending_audit = audit::start_pdftotext(&staging.join("resume.pdf"))?;
         artifacts.insert(
             "document.json".into(),
@@ -407,6 +418,7 @@ fn main() {
                 "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume export-rattle --input DOC.json --out FILE.rr1 [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume export-pdf --input DOC.json --out FILE.pdf [--profile PROFILE.json] [--max-pages N] [--assets DIR]\n\
+                 rattle-resume export ... [--theme NAME] [--assets DIR]\n\
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\

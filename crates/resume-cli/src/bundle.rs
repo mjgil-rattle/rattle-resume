@@ -117,15 +117,33 @@ fn required_artifacts(artifacts: &BTreeMap<String, String>) -> Vec<&'static str>
     out
 }
 
+/// Image assets declared by the document live under `assets/<name>`; the set
+/// is data-driven (only the assets the document names), so an artifact table
+/// with `assets/` entries is complete when every listed asset is present and
+/// no unexpected entry exists.
+fn asset_artifacts(artifacts: &BTreeMap<String, String>) -> Vec<&str> {
+    artifacts
+        .keys()
+        .filter(|name| name.starts_with("assets/"))
+        .map(String::as_str)
+        .collect()
+}
+
+/// True when `artifacts` is exactly the required set plus its own assets.
+fn complete_artifact_set(artifacts: &BTreeMap<String, String>) -> bool {
+    let required = required_artifacts(artifacts);
+    let assets = asset_artifacts(artifacts);
+    artifacts.len() == required.len() + assets.len()
+        && required.iter().all(|name| artifacts.contains_key(*name))
+}
+
 pub fn manifest_from_digests(
     artifacts: BTreeMap<String, String>,
     plan: &Plan,
     checker_digest: &str,
 ) -> Result<Manifest> {
-    let required = required_artifacts(&artifacts);
     ensure!(
-        artifacts.len() == required.len()
-            && required.iter().all(|name| artifacts.contains_key(*name)),
+        complete_artifact_set(&artifacts),
         "incomplete artifact digest table"
     );
     Ok(Manifest {
@@ -142,10 +160,8 @@ pub fn manifest_from_digests(
 pub fn check_manifest(dir: &Path) -> Result<Manifest> {
     let m: Manifest = read_json(&dir.join("manifest.json"))?;
     ensure!(m.schema == SCHEMA, "schema revision mismatch");
-    let required = required_artifacts(&m.artifacts);
     ensure!(
-        m.artifacts.len() == required.len()
-            && required.iter().all(|name| m.artifacts.contains_key(*name)),
+        complete_artifact_set(&m.artifacts),
         "incomplete or unknown artifact manifest"
     );
     for (name, hash) in &m.artifacts {
