@@ -83,3 +83,9 @@ PY
   typst --version
   python3 scripts/bench_ci.py
 fi
+
+# Temporary same-runner A/B benchmark for the ab-bench branch.
+if [ "${GITHUB_REF_NAME:-}" = "ab-bench" ]; then
+  echo "== same-runner branch A/B benchmark =="
+  python3 scripts/ab_bench.py
+fi
