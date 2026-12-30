@@ -455,3 +455,44 @@ generated from the same IR.
   certificate gate was exercised through `certificates::verify_dir` (the exact
   code `verify` runs) and the bundle files were written by
   `certificates::write_into`.
+
+## RTP-19 — Rattle parity
+
+- **Blocked on this host** (recorded same blocker as RTP-06): the Rattle proof
+  kit (`/home/m/workspaces/rt-x/rattle-x86_64-linux/cargo-rattle`) and the
+  prebuilt checker are x86-64 ELF binaries; `qemu-x86_64` and the x86-64 loader
+  are absent. No `cargo rattle prove` can run here.
+- What is recorded instead: the shared IR generates the AnTT specs
+  (`proofs/specs/*.antt`, 6 files) from the same clauses the Z3 lane proves;
+  merging them into `lib/specs/Lib.antt` is deliberately not done because the
+  shipped `lib/` digests are pinned by `proof_record_hashes_match_the_shipped_sources`
+  against `docs/proof-verdict/record.json` and regenerating needs `cargo rattle prove`.
+- CI fragment `ci/typst-parity.yml` includes `cargo rattle prove`.
+
+## RTP-20 — CI gate
+
+- `ci/typst-parity.yml`: a `typst-parity` job for an x86-64 runner that runs
+  export+verify for all 9 themes with the prebuilt checker and
+  `--assets examples/themes/assets`, the theme export/reading-order/screenshot/
+  matrix scripts, the Z3 corpus (`proofs/emit.py`, `proofs/prove_all.py`,
+  `p. -m z3proof corpus proofs/smt2 --verify`) and `cargo rattle prove`.
+- Locally the same gates were exercised individually and recorded in
+  `docs/evidence.md` (RTP-11, RTP-14, RTP-15, RTP-17, RTP-18); the two x86-64
+  Rattle gates remain blocked on this aarch64 host.
+
+## RTP-21 — ROADMAP and README
+
+- `README.md`: added the layout/theme/predicate feature bullets, the
+  `themes/` and `proofs/` rows in the repository layout, and a
+  "Themes and the layout tree" section with the layout grammar and CLI.
+- `docs/ROADMAP.md`: added a "Typst-parity layout work (completed)" section
+  listing the region tree, flow, decorations, themes as data, the six
+  predicates and the per-theme evidence files, with the policy minimums.
+
+## RTP-22 — VERIFICATION.md
+
+- `docs/typst-parity/VERIFICATION.md`: proof-gate table (verdict, goal, unsat
+  core, certificate SHA-256, verify_valid for all 6), Z3 corpus command and
+  result (`6/6` verified), Rattle-lane blocker, the 9-theme table (pages,
+  reading-order words, audit matched, same-bytes-with-preset), the Typst
+  baseline blocker, and the verification command list.

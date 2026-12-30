@@ -1,0 +1,51 @@
+# RTP-20 — `typst-parity` CI fragment
+#
+# Appended to the main CI workflow (`ci/github-actions.yml`) as an extra job.
+# It runs the full parity gate on an x86-64 runner (where the prebuilt Rattle
+# checker and the Rattle proof kit execute):
+#
+#   1. export + verify for all 9 themes (fixture -> bundle -> verify);
+#   2. the Z3 corpus: emit -> prove -> `z3proof corpus --verify`;
+#   3. `cargo rattle prove` (Rattle lane).
+#
+# The local aarch64 host cannot run the x86-64 checker / Rattle kit; the
+# artifacts this fragment consumes were produced and recorded in
+# docs/evidence.md (theme export, reading-order audit, Z3 corpus, certificates).
+
+jobs:
+  typst-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Poppler
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: Setup Rust
+        run: rustup toolchain install 1.94.1 --profile minimal --component rustfmt && rustup default 1.94.1
+      - name: Build (release)
+        run: cargo build --release --locked
+      - name: Export and verify all 9 themes
+        run: |
+          set -eu
+          for theme in classic moderncv sb2nov engineering deedy modern-deedy sidebar compact academic; do
+            out="$(mktemp -d)/bundle-${theme}"
+            ./target/release/rattle-resume export \
+              --input "examples/themes/${theme}.json" \
+              --out "${out}" \
+              --rattle-checker prebuilt/resume_rattle_check-linux-x86_64 \
+              --assets examples/themes/assets
+            ./target/release/rattle-resume verify "${out}" \
+              --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+          done
+      - name: Theme export and reading-order checks
+        run: |
+          python3 scripts/theme_export_check.py
+          python3 scripts/reading_order_audit.py
+          python3 scripts/theme_screenshots.py
+          python3 scripts/theme_matrix.py
+      - name: Z3 obligations corpus
+        run: |
+          python3 proofs/emit.py
+          PYTHONPATH=z3-proof-engine:.z3lib python3 proofs/prove_all.py
+          PYTHONPATH=z3-proof-engine:.z3lib python3 -m z3proof corpus proofs/smt2 --verify
+      - name: Rattle proof lane
+        run: cargo rattle prove

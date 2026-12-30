@@ -41,6 +41,17 @@ included.
   maps, internal and external links, and byte-identical replay.
 - A machine-checkable `RR1` evidence format and a proved `resume_rattle_check`
   executable whose consistency is enforced by the bundle manifest.
+- Schema v2 layout: a `layout` region tree (`stack`/`row`/`columns`/`grid`/
+  `overlay`/`bleed`/`blocks`), `synchronized` and `flowing` column flow, and
+  region decorations (fills, rules, digest-checked images).
+- Nine reviewed theme presets as JSON data (`themes/<name>.json`): `classic`,
+  `moderncv`, `sb2nov`, `engineering`, `deedy`, `modern-deedy`, `sidebar`,
+  `compact`, `academic` — `rattle-resume themes` lists them and
+  `export --theme <name>` (also `export-pdf`/`export-rattle`) applies one.
+- Proven layout predicates over a shared IR (`proofs/ir/predicates.json`):
+  `regionValid`, `regionLeafValid`, `columnOrderValid`, `flowValid`,
+  `decorationContained`, `coverage`; each has a Z3 obligation + certificate
+  (`proofs/obligations`, `proofs/certificates`) re-verified in `verify`.
 - An independent Poppler `pdftotext` audit plus in-process structure, font,
   and glyph-origin geometry checks of the emitted PDF operators.
 - Examples: a one-page résumé and a multi-page CV, each with source JSON and a
@@ -58,7 +69,9 @@ included.
 | `crates/resume-proof` | `RR1` encoder and proved-checker runner |
 | `crates/resume-cli` | `rattle-resume` command-line interface |
 | `assets/fonts` | Bundled static fonts and license |
-| `examples/` | Dummy résumé and CV JSON plus rendered PDFs |
+| `examples/` | Dummy résumé and CV JSON plus rendered PDFs; `examples/themes/` holds the 9 theme fixtures, screenshots, and image assets |
+| `themes/` | The 9 theme presets (`<name>.json`: profile + layout + decorations) |
+| `proofs/` | Shared predicate IR (`ir/`), Z3 obligations, AnTT specs, SMT-LIB2 corpus, certificates |
 | `prebuilt/` | Prebuilt x86-64 Linux checker with checksum |
 | `docs/` | Design, blog write-up, verification record, and feature roadmap |
 | `scripts/` | Demo and checker wrapper scripts |
@@ -170,6 +183,27 @@ took **30.9 s** natively on the x86-64 CI runner (11 steps, 93.4 s CPU, 1.18 GB
 peak RSS) versus 10,337 s under emulation on a 4-vCPU aarch64 host; the proof
 record and checksums are in `docs/proof-verdict/`. Full methodology and caveats
 are in [docs/BLOG.md](docs/BLOG.md) and [docs/TIMINGS.md](docs/TIMINGS.md).
+
+## Themes and the layout tree
+
+A theme is a reviewed JSON preset supplying a `profile`, a `layout` region
+tree, and optional `decorations`. New layouts are new data files, not renderer
+branches:
+
+```sh
+rattle-resume themes
+rattle-resume export-pdf --input examples/themes/sidebar.json --theme sidebar --out resume.pdf
+rattle-resume export --theme deedy --input resume.json --out bundle-deedy --rattle-checker PATH
+```
+
+The layout grammar is `stack` (vertical), `row`, `columns` (integer width
+weights, gutter, `flow`: `synchronized` | `flowing`), `grid`, `overlay`,
+`bleed` (fixed band above the flow), and `blocks` (leaf listing block ids in
+document order). Reading order is the declared depth-first, left-to-right leaf
+order; `synchronized` sidebars repeat on every page, `flowing` columns fill one
+column then the next. Decorations are `fill`, `rule`, and digest-checked
+`image` attached to a named region. See `docs/typst-parity/THEMES.md` for the
+per-theme matrix and `docs/DESIGN.md` for the layout policy.
 
 ## Roadmap
 

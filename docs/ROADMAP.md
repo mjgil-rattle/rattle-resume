@@ -94,3 +94,28 @@ ordinary users.
 - Visual layout optimization or automatic content rewriting without review.
 - Weakening the proof/policy gate for convenience (for example shrinking below
   10 pt body text or 0.5 in margins).
+
+## Typst-parity layout work (completed)
+
+The layout breadth gap against Typst-class templates is closed for a reviewed
+corpus of nine theme families (`classic`, `moderncv`, `sb2nov`, `engineering`,
+`deedy`, `modern-deedy`, `sidebar`, `compact`, `academic`):
+
+- Schema v2 `layout` region tree: `stack`, `row`, `columns` (with `flow:
+  synchronized | flowing`), `grid`, `overlay`, `bleed`, `blocks`.
+- Synchronized sidebars repeat on every page; flowing columns fill a column to
+  the page bottom then continue in the next.
+- Region decorations: `fill { color }`, `rule { thickness, y? }`, `image {
+  asset, sha256 }` (bundled assets, digest-checked, PDF XObjects).
+- Themes as data: `themes/<name>.json` (profile + layout + decorations),
+  `rattle-resume themes`, `export/export-pdf/export-rattle --theme <name>`.
+- Proven predicates in a shared IR (`proofs/ir/predicates.json`): `regionValid`,
+  `regionLeafValid`, `columnOrderValid`, `flowValid`, `decorationContained`,
+  `coverage`, with Z3 obligations, AnTT specs, certificates re-checked by
+  `verify`.
+- Per-theme acceptance evidence: `docs/typst-parity/THEMES.md`,
+  `docs/typst-parity/baselines.json`, `docs/typst-parity/reading-order.json`,
+  `docs/typst-parity/theme-export.json`.
+
+Policy minimums are unchanged: body >= 10 pt, margins >= 0.5 in, no silent
+shrink, no dropped content.
