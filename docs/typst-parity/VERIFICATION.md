@@ -18,11 +18,43 @@ Generated from the recorded artifacts: `proofs/manifest.json`,
 Z3 corpus command: `PYTHONPATH=/home/m/workspaces/z3-proof-engine:/home/m/workspaces/z3-proof-engine/.z3lib python3 -m z3proof corpus proofs/smt2 --verify`
 → 6 files, `verdicts: {"unsat": 6}`, `certificates verified: 6/6`, exit 0.
 
-Rattle lane: **blocked on this aarch64 host** — the Rattle kit and prebuilt
-checker are x86-64 ELF binaries; `qemu-x86_64` and the x86-64 loader are
-absent. The generated AnTT specs are in `proofs/specs/`. See `docs/evidence.md`.
+Rattle lane: **open (RTP-06, RTP-19)** — corrected record. The Rattle kit and
+the prebuilt checker are x86-64 ELF binaries and they **do run here** through
+`qemu-x86_64-static` (see `docs/evidence.md`, "Correction"); the earlier "host
+blocker" was wrong. With `qemu-x86_64` on `PATH`, the design §4 gate was run
+for real (`scripts/acceptance_gate.py` → `acceptance.json`) and **4 of 9
+themes pass while 5 are rejected by the proved checker**
+(`error: rattle checker rejected the layout`). The shipped
+`lib/specs/Lib.antt` pins the single-column geometry
+(`blockGeometryValid`: `region.left ≡ margin ∧ region.right ≡ width − margin`;
+`blockPairsValid`: document-order neighbours vertically ordered), which no
+column layout can satisfy. The region-tree predicates
+(`regionValid`, `regionLeafValid`, `columnOrderValid`, `flowValid`,
+`decorationContained`, extended `coverage`) exist in the shared IR
+(`proofs/ir/predicates.json`), the Z3 obligations, the generated AnTT specs
+(`proofs/specs/`) and the Rust checker (`resume-proof/src/predicates.rs`), but
+they are **not** yet in the proved Rattle checker (`lib/specs/Lib.antt`,
+`lib/src/lib.rt`, `RR1`), and a re-proof is required to ship them.
 
-## The nine theme fixtures
+## The nine theme fixtures — design §4 acceptance gate
+
+| Theme | export | verify | page count = baseline | reading order (pdftotext) | Rattle gate | z3 gate |
+| --- | --- | --- | --- | --- | --- | --- |
+| classic | ok | ok | 1 = 1 | matched | ok | ok |
+| moderncv | rejected | — | — | — | false | — |
+| sb2nov | ok | ok | 1 = 1 | matched | ok | ok |
+| engineering | rejected | — | — | — | false | — |
+| deedy | rejected | — | — | — | false | — |
+| modern-deedy | rejected | — | — | — | false | — |
+| sidebar | rejected | — | — | — | false | — |
+| compact | ok | ok | 1 = 1 | matched | ok | ok |
+| academic | ok | ok | 1 = 1 | matched | ok | ok |
+
+`export`/`verify` use `--rattle-checker prebuilt/resume_rattle_check-linux-x86_64`
+(the proved checker, run through `qemu-x86_64`); the z3 gate is the certificate
+re-check inside `verify` (RTP-18).
+
+## The nine theme fixtures (export-pdf path, RTP-11/14)
 
 | Theme | Pages | Reading order | Reading-order audit | Same bytes with preset |
 | --- | --- | --- | --- | --- |
@@ -43,7 +75,10 @@ ratified rattle-resume baselines are recorded instead (`baselines.json`
 ## Verification commands
 
 ```sh
-cargo test --release --locked                       # 121 passed, 0 failed
+# qemu-x86_64 for the proved x86-64 checker on this aarch64 host
+export PATH=/home/m/workspaces/rattle-resume-rattle-pdf/local-data/root/usr/bin:$PATH
+cargo test --release --locked                       # 123 passed, 0 failed
+python3 scripts/acceptance_gate.py                  # 4 passed, 5 failed (Rattle gate, see above)
 python3 scripts/theme_export_check.py               # 9 rows, 0 failed
 python3 scripts/reading_order_audit.py              # 9 rows, 0 failed
 python3 scripts/theme_screenshots.py                # 9/9 screenshots

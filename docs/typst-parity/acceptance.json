@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "tool": "scripts/acceptance_gate.py",
+  "command": "python3 scripts/acceptance_gate.py",
+  "checker": "prebuilt/resume_rattle_check-linux-x86_64",
+  "checker_runner": "/home/m/workspaces/rattle-resume-rattle-pdf/local-data/root/usr/bin/qemu-x86_64",
+  "criteria": "docs/design.md \u00a74: export+verify, page count = baseline, pdftotext order = declared order, both proof gates",
+  "themes": [
+    {
+      "theme": "classic",
+      "fixture": "examples/themes/classic.json",
+      "export_rc": 0,
+      "export": "Exported 1 verified page(s)",
+      "export_error": "",
+      "verify_rc": 0,
+      "verify": "Verified bundle: /tmp/acceptance-gate-2m6l4bxo/bundle-classic",
+      "verify_error": "",
+      "pages": 1,
+      "baseline_pages": 1,
+      "audit": [
+        "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2236",
+        "column_order_valid=true flow_valid=true"
+      ],
+      "page_count_match": true,
+      "reading_order_match": true,
+      "rattle_checker_accepted": true,
+      "z3_certificates_verified": true,
+      "ok": true
+    },
+    {
+      "theme": "moderncv",
+      "fixture": "examples/themes/moderncv.json",
+      "export_rc": 1,
+      "export": "",
+      "export_error": "error: rattle checker rejected the layout",
+      "page_count_match": false,
+      "reading_order_match": false,
+      "rattle_checker_accepted": false,
+      "z3_certificates_verified": false,
+      "ok": false
+    },
+    {
+      "theme": "sb2nov",
+      "fixture": "examples/themes/sb2nov.json",
+      "export_rc": 0,
+      "export": "Exported 1 verified page(s)",
+      "export_error": "",
+      "verify_rc": 0,
+      "verify": "Verified bundle: /tmp/acceptance-gate-2m6l4bxo/bundle-sb2nov",
+      "verify_error": "",
+      "pages": 1,
+      "baseline_pages": 1,
+      "audit": [
+        "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2237",
+        "column_order_valid=true flow_valid=true"
+      ],
+      "page_count_match": true,
+      "reading_order_match": true,
+      "rattle_checker_accepted": true,
+      "z3_certificates_verified": true,
+      "ok": true
+    },
+    {
+      "theme": "engineering",
+      "fixture": "examples/themes/engineering.json",
+      "export_rc": 1,
+      "export": "",
+      "export_error": "error: rattle checker rejected the layout",
+      "page_count_match": false,
+      "reading_order_match": false,
+      "rattle_checker_accepted": false,
+      "z3_certificates_verified": false,
+      "ok": false
+    },
+    {
+      "theme": "deedy",
+      "fixture": "examples/themes/deedy.json",
+      "export_rc": 1,
+      "export": "",
+      "export_error": "error: rattle checker rejected the layout",
+      "page_count_match": false,
+      "reading_order_match": false,
+      "rattle_checker_accepted": false,
+      "z3_certificates_verified": false,
+      "ok": false
+    },
+    {
+      "theme": "modern-deedy",
+      "fixture": "examples/themes/modern-deedy.json",
+      "export_rc": 1,
+      "export": "",
+      "export_error": "error: rattle checker rejected the layout",
+      "page_count_match": false,
+      "reading_order_match": false,
+      "rattle_checker_accepted": false,
+      "z3_certificates_verified": false,
+      "ok": false
+    },
+    {
+      "theme": "sidebar",
+      "fixture": "examples/themes/sidebar.json",
+      "export_rc": 1,
+      "export": "",
+      "export_error": "error: rattle checker rejected the layout",
+      "page_count_match": false,
+      "reading_order_match": false,
+      "rattle_checker_accepted": false,
+      "z3_certificates_verified": false,
+      "ok": false
+    },
+    {
+      "theme": "compact",
+      "fixture": "examples/themes/compact.json",
+      "export_rc": 0,
+      "export": "Exported 1 verified page(s)",
+      "export_error": "",
+      "verify_rc": 0,
+      "verify": "Verified bundle: /tmp/acceptance-gate-2m6l4bxo/bundle-compact",
+      "verify_error": "",
+      "pages": 1,
+      "baseline_pages": 1,
+      "audit": [
+        "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=7; absolute cluster origins checked=2237",
+        "column_order_valid=true flow_valid=true"
+      ],
+      "page_count_match": true,
+      "reading_order_match": true,
+      "rattle_checker_accepted": true,
+      "z3_certificates_verified": true,
+      "ok": true
+    },
+    {
+      "theme": "academic",
+      "fixture": "examples/themes/academic.json",
+      "export_rc": 0,
+      "export": "Exported 1 verified page(s)",
+      "export_error": "",
+      "verify_rc": 0,
+      "verify": "Verified bundle: /tmp/acceptance-gate-2m6l4bxo/bundle-academic",
+      "verify_error": "",
+      "pages": 1,
+      "baseline_pages": 1,
+      "audit": [
+        "pages=1; searchable text and reading order matched; fonts embedded with Unicode maps; links=3; absolute cluster origins checked=2099",
+        "column_order_valid=true flow_valid=true"
+      ],
+      "page_count_match": true,
+      "reading_order_match": true,
+      "rattle_checker_accepted": true,
+      "z3_certificates_verified": true,
+      "ok": true
+    }
+  ]
+}

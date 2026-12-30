@@ -17,8 +17,8 @@ checker are x86-64 binaries.
 | `typst` | **absent** | `typst --version` → `sh: 1: typst: not found`; no `typst` binary on the host; network is unavailable to install it |
 | Poppler (`pdftotext`, `pdfinfo`, `pdffonts`) | **present (aarch64)** | extracted aarch64 poppler 22.12.0 to `/home/m/workspaces/.tools/poppler`, wrapped at `/home/m/workspaces/.tools/poppler/wrap` |
 | Rattle proof kit | **x86-64 only** | `/home/m/workspaces/rt-x/rattle-x86_64-linux/cargo-rattle` (`cargo rattle 0.1.0-preview.2+af85f4ed9041`); the `rattle`/`antt`/`antt-core` ELF binaries are x86-64 machine code |
-| `qemu-x86_64` | **absent / unusable** | `qemu-x86_64` not on PATH; the x86-64 loader `/lib64/ld-linux-x86-64.so.2` is missing so even a binfmt wrapper fails |
-| prebuilt checker | **NOT runnable here** | `prebuilt/resume_rattle_check-linux-x86_64` is an x86-64 ELF (`e_machine=62`); the workflow tests **skip** it: `skipping: prebuilt x86-64 checker is not runnable on this host` (2 tests) |
+| `qemu-x86_64` | **present** (corrected below) | `/home/m/workspaces/rattle-resume-rattle-pdf/local-data/root/usr/bin/qemu-x86_64-static` (`qemu-x86_64 version 7.2.22`); not on `PATH` by default, so it must be added explicitly |
+| prebuilt checker | **runs under qemu** (corrected below) | `prebuilt/resume_rattle_check-linux-x86_64` is an x86-64 ELF (`e_machine=62`); it runs when `qemu-x86_64` is on `PATH` (`resume-proof` already dispatches to `qemu-x86_64` on aarch64) |
 | `z3-proof-engine` | **present** | `/home/m/workspaces/z3-proof-engine`, `PYTHONPATH=.z3lib python3 -m z3proof` (pure-Python z3, arch-independent) |
 
 Build/test command used for every slice on this host:
@@ -34,10 +34,12 @@ cargo test --release --locked
 Consequences of the recorded blockers:
 
 - `rattle-resume export` / `verify` (which require the proved x86-64 checker)
-  cannot run on this host; `export-pdf` and `export-rattle` do (no checker).
-  The full acceptance gate (design §4) and the Rattle proof lane (RTP-06/19/20)
-  are **blocked** on this host until an aarch64 checker and an aarch64 Rattle
-  kit (or a working `qemu-x86_64` + x86-64 loader) are available.
+  run when `qemu-x86_64` is on `PATH` (corrected: see "Correction" below).
+  `export-pdf` and `export-rattle` need no checker.
+  **Correction (later in this log):** the x86-64 checker *does* run here through
+  `qemu-x86_64-static`, and running the full design §4 gate with it shows that
+  the *proved* Rattle spec rejects the five two-column themes. The remaining
+  blocker is the Rattle spec/checker extension (RTP-06/19), not the host.
 - `typst` baselines cannot be produced here; the Typst columns are `null` with
   the blocker recorded, and the rattle-resume export baseline is recorded
   instead (`docs/typst-parity/baselines.json`).
@@ -564,3 +566,104 @@ generated from the same IR.
   rebuild the toolchain cache; `cargo test --release --locked` → **123 passed,
   0 failed**.
 - Re-ran `python3 scripts/final_audit.py` → `FINAL AUDIT PASSED` (exit 0).
+
+## Correction — the x86-64 Rattle checker and proof kit run under qemu-user
+
+The toolchain table above says `qemu-x86_64` is absent and the prebuilt checker
+cannot run here. That is **wrong** and is corrected here with the commands that
+show it:
+
+```sh
+QDIR=/home/m/workspaces/rattle-resume-rattle-pdf/local-data/root/usr/bin
+$QDIR/qemu-x86_64-static --version
+# qemu-x86_64 version 7.2.22 (Debian 1:7.2+dfsg-7+deb12u18+b3)
+$QDIR/qemu-x86_64-static /home/m/workspaces/rt-x/rattle-x86_64-linux/rattle --version
+# rattle unknown version (commit unknown, target x86_64-linux)
+$QDIR/qemu-x86_64-static prebuilt/resume_rattle_check-linux-x86_64
+# usage: resume_rattle_check <path.rr1>
+```
+
+`qemu-x86_64-static` is a static binary (no x86-64 loader needed) and
+`crates/resume-proof/src/rattle.rs::rattle_command` already dispatches to
+`qemu-x86_64` when the checker is x86-64 ELF, so only `PATH` has to include
+`$QDIR`. With that:
+
+- `cargo test --release --locked` → **123 passed, 0 failed**; the two tests that
+  previously printed `skipping: prebuilt x86-64 checker is not runnable on this
+  host` (`prebuilt_checker_accepts_examples_when_runnable`,
+  `examples_export_verify_and_match_committed_pdfs_with_prebuilt_checker`) now
+  **run and pass** on `examples/resume.json` and `examples/cv.json`.
+- `rattle-resume export --input examples/themes/<t>.json --out DIR
+  --rattle-checker prebuilt/resume_rattle_check-linux-x86_64 --assets
+  examples/themes/assets` and `rattle-resume verify DIR --rattle-checker ...`
+  run: **4 of 9** themes export and verify.
+
+### The design §4 acceptance gate, run for real
+
+New script `scripts/acceptance_gate.py` (executable) runs the four criteria of
+`docs/design.md` §4 for the nine fixtures: `export` + `verify` with the proved
+checker, page count against `baselines.json`, `audit-pdf` reading order
+(`pdftotext -raw` vs declared region order), and both proof gates (the proved
+Rattle checker on the RR1 and the z3 certificates re-checked inside `verify`).
+Command: `PATH=<poppler>:<qemu dir>:$PATH python3 scripts/acceptance_gate.py` →
+wrote `docs/typst-parity/acceptance.json`, **4 passed, 5 failed**:
+
+| theme | export | verify | page count | reading order | Rattle gate | z3 gate |
+| --- | --- | --- | --- | --- | --- | --- |
+| classic | ok | ok | 1 = 1 | ok | ok | ok |
+| moderncv | **rejected** | — | — | — | **false** | — |
+| sb2nov | ok | ok | 1 = 1 | ok | ok | ok |
+| engineering | **rejected** | — | — | — | **false** | — |
+| deedy | **rejected** | — | — | — | **false** | — |
+| modern-deedy | **rejected** | — | — | — | **false** | — |
+| sidebar | **rejected** | — | — | — | **false** | — |
+| compact | ok | ok | 1 = 1 | ok | ok | ok |
+| academic | ok | ok | 1 = 1 | ok | ok | ok |
+
+Every failing row fails with the same message: `error: rattle checker rejected
+the layout` (`checker_verdict=false`).
+
+### Why the proved checker rejects the five two-column themes
+
+The shipped Rattle specification (`lib/specs/Lib.antt`) is the single-column one
+and pins two clauses that a column layout cannot satisfy:
+
+- `blockGeometryValid` — `(b.region.left ≡ p.margin) × (b.region.right ≡
+  p.width -ℤ p.margin)`: every block must span the **full** text column. A block
+  in the second column starts at `margin + w1 + gutter` (see
+  `split_columns`, `crates/resume-layout/src/regions.rs`;
+  `region_tree_places_columns_side_by_side`), so it fails.
+- `blockPairsValid` — `(a.page ≡ b.page) → a.region.bottom ≤ℤ b.region.top`:
+  consecutive blocks in document order must be vertically ordered, which a
+  sidebar block followed by a main-column block is not.
+
+So the gap is **not** the host: it is that the proved checker has no notion of
+the schema v2 region tree. RTP-06 ("add `regionValid`/`regionLeafValid` to
+`lib/specs/Lib.antt` and the checker in `lib/src/lib.rt`") and RTP-19
+("Rattle parity") are therefore **open**, and the previously recorded reason
+("cannot run here") is withdrawn.
+
+### What that requires and what it costs
+
+Extending the Rattle lane means: region data in the `RR1` encoding (leaf rects,
+column index/column frames), the parser in `bin/src/main.rt`, the new predicates
+in `lib/specs/Lib.antt`, the checker functions in `lib/src/lib.rt` with their
+contracts, lemmas in `lib/proofs/`, and an accepted `cargo rattle prove`
+(which also regenerates `docs/proof-verdict/{record.json,goals.jsonl,
+checker.sha256,prove.log}` and the `prebuilt/` checker that the digest test
+pins).
+
+Cost measured on this host, with `cargo-rattle` copied to
+`/tmp/rattle-shim/cargo-rattle-q` and `_prove_exec` patched to prepend
+`qemu-x86_64-static` for x86-64 ELF commands (the kit itself is not modified;
+`Kit.load` hashes `rattle` so a wrapper inside the kit would be refused):
+
+- The recorded native proof (`docs/proof-verdict/prove.log`) took **10,337 s**
+  (2.9 h): `contracts` 572.5 s, `theorem of resume_rattle` 6,746.6 s, `typing`
+  158.2 s, `theorem of resume_rattle_check` 1,199.4 s, `verdict` 1,584.9 s.
+- Under qemu emulation here the first three steps finished (interface 17:13,
+  tests theorem 17:13, contracts 17:15–17:16), i.e. roughly the native cost so
+  far; the long `theorem` step is hours of wall clock. A single
+  edit→prove→fix cycle is therefore multi-hour, and the proof below was started
+  at 17:13 in `/tmp/rattle-prove.log` to measure it (state recorded at the end
+  of this entry).

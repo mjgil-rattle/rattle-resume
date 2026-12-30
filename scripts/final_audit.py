@@ -98,12 +98,15 @@ def main():
     # Gate commands
     env = dict(os.environ)
     env["PATH"] = "/home/m/workspaces/.tools/rust-analyzer-toolchain/bin:" + \
-        "/home/m/workspaces/.tools/poppler/wrap:" + env.get("PATH", "")
+        "/home/m/workspaces/.tools/poppler/wrap:" + \
+        "/home/m/workspaces/rattle-resume-rattle-pdf/local-data/root/usr/bin:" + \
+        env.get("PATH", "")
     env["CC"] = "/home/m/workspaces/.tools/bin/zig-cc"
     env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER"] = "/home/m/workspaces/.tools/bin/zig-cc"
     env["PYTHONPATH"] = "/home/m/workspaces/z3-proof-engine:/home/m/workspaces/z3-proof-engine/.z3lib"
     gates = [
         ("cargo test --release --locked", ["cargo", "test", "--release", "--locked"]),
+        ("acceptance_gate", ["python3", "scripts/acceptance_gate.py"]),
         ("reading_order_audit", ["python3", "scripts/reading_order_audit.py"]),
         ("theme_export_check", ["python3", "scripts/theme_export_check.py"]),
         ("theme_matrix", ["python3", "scripts/theme_matrix.py"]),
