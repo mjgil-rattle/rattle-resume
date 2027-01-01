@@ -88,6 +88,9 @@ fn preview_writes_html_with_one_svg_per_page_and_source_text() {
     );
     let html = std::fs::read_to_string(&out).unwrap();
     assert!(html.matches("<svg ").count() >= 2, "multi-page preview");
+    // A document header renders into the SVG as text runs.
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(html.contains("Jane Doe") || html.contains("Experience"), "cv text");
     // The preview needs no checker and no Poppler.
     let _ = std::fs::remove_dir_all(dir);
 }
