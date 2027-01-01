@@ -153,6 +153,7 @@ impl Built {
             source_digest: None,
             profile: Some(Profile {
                 max_pages: 4,
+                charset: crate::sanitize::active(),
                 ..Profile::default()
             }),
             header: vec![],
@@ -163,6 +164,11 @@ impl Built {
         doc.validate().context("imported document is invalid")?;
         Ok((doc, warnings))
     }
+}
+
+/// Set the character policy the importer sanitizes against.
+pub fn set_charset(charset: Charset) {
+    crate::sanitize::set_active(charset);
 }
 
 /// Import `path` according to its extension: `.md`/`.markdown`, `.txt`,

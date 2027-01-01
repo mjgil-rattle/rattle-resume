@@ -28,8 +28,10 @@ ordinary users.
 > presets completed with the typst-parity work; item 8 has the conservative
 > text importer (`import-text` for Markdown/plain text/PDF/DOCX); item 10 has
 > `--version`, `scripts/package.sh`, a `Dockerfile` and the `release` workflow
-> (see `docs/evidence.md`). Items 6, 7 and 9 remain open (no native macOS
-> checker build, no browser editor, no configurable Unicode/CJK policy).
+> (see `docs/evidence.md`); item 9 has the `--charset latin|any` policy,
+> `--fonts DIR` user font faces, CJK line breaking and the `fonts` coverage
+> diagnostic. Item 7 is in progress (local preview/editor). Item 6 remains
+> open (no native macOS checker build).
 
 1. **DOCX / Word export.** Word is still requested by recruiters, universities,
    and applicant-tracking portals. Competitors with DOCX output include

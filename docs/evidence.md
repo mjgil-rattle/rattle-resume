@@ -865,3 +865,41 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   PDF via `pdftotext`, unknown extension / empty input rejected).
 - `cargo test --release --locked` → all suites green; `cargo build --release
   --locked` warning-free. `flate2` was added to `resume-cli` (workspace dep).
+
+## ROADMAP item 9 — configurable Unicode policy, user fonts and CJK line breaking
+
+- **Charset policy** (`crates/resume-model/src/lib.rs`): `Charset { Latin,
+  Any }` on the `Profile` (`charset`, default `latin`); `allowed_character`
+  and `validate_spans` use it. `Latin` is the existing set (ASCII, Latin-1/
+  Latin Extended, combining marks, `–—‘’“”`); `Any` accepts every Unicode
+  scalar value except control characters and non-ASCII whitespace. CLI:
+  `--charset latin|any` on `export`/`export-pdf`/`export-rattle`/`audit-pdf`/
+  `ats`/`export-docx` (sets `profile.charset`) and on the importers (the
+  sanitizer then keeps the text instead of replacing it and the produced
+  profile carries `charset: any`).
+- **User-supplied fonts** (`crates/resume-fonts/src/lib.rs`): `FontBook` now
+  holds `Arc<Vec<u8>>` faces with a `source` (`bundled`/`user`) and the
+  family name; `FontBook::from_dir(dir)` reads `regular`/`bold`/`italic` with
+  `.otf`/`.ttf`/`.ttc`, hashes the bytes with SHA-256 (so a bundle records
+  the user font digests), and keeps the static 1000-UPEM contract.
+  `--fonts DIR` on `export`, `verify`, `export-pdf`, `export-rattle`,
+  `audit-pdf`, `ats`, `fonts`; the bundle's `fonts/` and `fonts.json` carry
+  the user faces and digests, and `verify --fonts DIR` replays with them
+  (verified with the prebuilt checker: `export --fonts` + `verify --fonts`
+  → `Verified bundle`).
+- **CJK line breaking** (`crates/resume-layout/src/lib.rs`): `breaks()` adds
+  a break opportunity after CJK ideographs, kana, Hangul syllables and CJK
+  punctuation (no character dropped), in addition to spaces; the line-break
+  search and the endpoint scan work on `(line_end, next_start)` pairs.
+- **Font-coverage diagnostic**: `rattle-resume fonts [--input DOC.json]
+  [--fonts DIR]` prints `{schema, source, family, faces:[{face, sha256}]}`
+  and, with `--input`, `charset` and `missing_glyphs` per face
+  (`FontBook::missing_chars`).
+- Tests: `crates/resume-cli/tests/i18n.rs` (5 tests: charset rejection and
+  `--charset any`, user font dir used + hashes + byte-identical PDF, contract
+  errors, missing-glyph diagnostic, `import-text --charset any` keeps CJK).
+  `cargo test --release --locked` → all suites green.
+- No CJK font is bundled (the only fonts on the build host are the bundled
+  Libertine faces and DejaVu, which has no CJK coverage and is 2048 UPEM);
+  the `any` policy plus `--fonts DIR` is the documented path — a CJK font
+  directory supplies `regular`/`bold`/`italic` faces.

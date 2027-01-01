@@ -4,15 +4,45 @@
 //! `resume_model::validate_spans`); the importers map characters outside it to
 //! ASCII equivalents and report each substitution once.
 
-/// Replace characters outside the document policy (the same set `validate()`
-/// accepts) with ASCII equivalents, and report each substitution once.
+/// The charset the importers sanitize against; `import-jsonresume` and
+/// `import-text --charset any` switch it to `Any` (single process, no threads).
+static ACTIVE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Set the active charset for the importers.
+pub fn set_active(charset: resume_model::Charset) {
+    ACTIVE.store(
+        match charset {
+            resume_model::Charset::Latin => 0,
+            resume_model::Charset::Any => 1,
+        },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The active charset.
+pub fn active() -> resume_model::Charset {
+    match ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => resume_model::Charset::Latin,
+        _ => resume_model::Charset::Any,
+    }
+}
+
+/// Replace characters outside the active character policy with ASCII
+/// equivalents, and report each substitution once.
 pub fn clean_text(raw: &str, warnings: &mut Vec<String>) -> String {
+    clean_text_charset(raw, warnings, active())
+}
+
+/// As `clean_text`, for the given character policy: with `Charset::Any` the
+/// text is only whitespace-normalized (characters are not replaced).
+pub fn clean_text_charset(
+    raw: &str,
+    warnings: &mut Vec<String>,
+    charset: resume_model::Charset,
+) -> String {
     let mut out = String::with_capacity(raw.len());
     for c in raw.chars() {
-        let ok = (' '..='~').contains(&c)
-            || ('\u{00a0}'..='\u{024f}').contains(&c)
-            || ('\u{0300}'..='\u{036f}').contains(&c)
-            || "–—‘’“”".contains(c);
+        let ok = resume_model::allowed_character(c, charset);
         if ok && c != '\u{00ad}' {
             out.push(c);
             continue;

@@ -11,6 +11,7 @@ serde_json.workspace = true
 harfrust.workspace = true
 ttf-parser.workspace = true
 resume-model = { path = "../resume-model" }
+sha2.workspace = true
 
 [build-dependencies]
 sha2.workspace = true

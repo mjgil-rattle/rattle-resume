@@ -24,6 +24,38 @@ pub fn slice_spans(spans: &[Span], start: usize, end: usize) -> Vec<Span> {
     out
 }
 
+/// `true` for characters a line may break after without a space: CJK
+/// ideographs, kana, Hangul syllables and CJK punctuation (the "any" charset).
+pub fn cjk_break_after(c: char) -> bool {
+    matches!(c as u32,
+        0x3000..=0x303F   // CJK symbols and punctuation
+        | 0x3040..=0x30FF // hiragana, katakana
+        | 0x3400..=0x4DBF // CJK extension A
+        | 0x4E00..=0x9FFF // CJK unified ideographs
+        | 0xAC00..=0xD7AF // Hangul syllables
+        | 0xF900..=0xFAFF // CJK compatibility ideographs
+        | 0xFF00..=0xFFEF // full-width forms
+    )
+}
+
+/// Line break opportunities in `body` as `(line_end, next_start)` byte
+/// offsets: a space breaks before the space (the space is dropped), a CJK
+/// character breaks right after itself (no character is dropped).
+fn breaks(body: &str) -> Vec<(usize, usize)> {
+    let mut out = vec![];
+    for (i, c) in body.char_indices() {
+        if c == ' ' {
+            out.push((i, i + 1));
+        } else if cjk_break_after(c) {
+            let end = i + c.len_utf8();
+            if end < body.len() {
+                out.push((end, end));
+            }
+        }
+    }
+    out
+}
+
 fn fragments(
     b: &Block,
     book: &FontBook,
@@ -48,10 +80,10 @@ fn fragments(
     );
     // Bounded split search for the résumé's one/two-line bullet grammar.
     if b.max_lines <= 2 {
-        let candidates: Vec<usize> = if b.required_breaks.is_empty() {
-            body.match_indices(' ').map(|(i, _)| i).collect()
+        let candidates: Vec<(usize, usize)> = if b.required_breaks.is_empty() {
+            breaks(&body)
         } else {
-            b.required_breaks.clone()
+            b.required_breaks.iter().map(|&at| (at, at + 1)).collect()
         };
         let mut best = None;
         if b.required_breaks.is_empty() && !candidates.is_empty() {
@@ -87,7 +119,7 @@ fn fragments(
             let mut hi = n;
             while lo < hi {
                 let mid = (lo + hi) / 2;
-                let at = candidates[mid];
+                let (at, _) = candidates[mid];
                 let first = probe(&mut first_cache, mid, &make, 0, at, left, right)?;
                 if first.fits {
                     lo = mid + 1;
@@ -100,12 +132,12 @@ fn fragments(
             hi = n;
             while lo < hi {
                 let mid = (lo + hi) / 2;
-                let at = candidates[mid];
+                let (_, next) = candidates[mid];
                 let second = probe(
                     &mut second_cache,
                     mid,
                     &make,
-                    at + 1,
+                    next,
                     body.len(),
                     left,
                     right,
@@ -122,13 +154,13 @@ fn fragments(
                 let mut hi = upper;
                 while lo < hi {
                     let mid = (lo + hi) / 2;
-                    let at = candidates[mid];
+                    let (at, next) = candidates[mid];
                     let first = probe(&mut first_cache, mid, &make, 0, at, left, right)?;
                     let second = probe(
                         &mut second_cache,
                         mid,
                         &make,
-                        at + 1,
+                        next,
                         body.len(),
                         left,
                         right,
@@ -148,13 +180,13 @@ fn fragments(
                     indices.push(cross);
                 }
                 for idx in indices {
-                    let at = candidates[idx];
+                    let (at, next) = candidates[idx];
                     let first = probe(&mut first_cache, idx, &make, 0, at, left, right)?;
                     let second = probe(
                         &mut second_cache,
                         idx,
                         &make,
-                        at + 1,
+                        next,
                         body.len(),
                         left,
                         right,
@@ -168,7 +200,7 @@ fn fragments(
                             cost,
                             vec![
                                 (0, at, first.runs.clone()),
-                                (at + 1, body.len(), second.runs.clone()),
+                                (next, body.len(), second.runs.clone()),
                             ],
                         ));
                     }
@@ -176,7 +208,7 @@ fn fragments(
             }
         }
         if best.is_none() {
-            for at in candidates {
+            for (at, next) in candidates {
                 if b.required_breaks.len() > 1 {
                     break;
                 }
@@ -184,13 +216,13 @@ fn fragments(
                 if !fits(&first, left, right) {
                     continue;
                 }
-                let second = make(at + 1, body.len())?;
+                let second = make(next, body.len())?;
                 if !fits(&second, left, right) {
                     continue;
                 }
                 let cost = (width(&first) - width(&second)).abs();
                 if best.as_ref().is_none_or(|(c, _)| cost < *c) {
-                    best = Some((cost, vec![(0, at, first), (at + 1, body.len(), second)]));
+                    best = Some((cost, vec![(0, at, first), (next, body.len(), second)]));
                 }
             }
         }
@@ -199,12 +231,13 @@ fn fragments(
         }
     } else {
         // Paragraphs use a forward break graph and backtracking, with required boundaries.
-        let mut endpoints: Vec<usize> = body.match_indices(' ').map(|(i, _)| i).collect();
-        endpoints.push(body.len());
+        // (line_end, next_start) pairs plus the final line end at `body.len()`.
+        let mut endpoints: Vec<(usize, usize)> = breaks(&body);
+        endpoints.push((body.len(), body.len()));
         fn solve(
             start: usize,
             body: &str,
-            endpoints: &[usize],
+            endpoints: &[(usize, usize)],
             b: &Block,
             make: &impl Fn(usize, usize) -> Result<Vec<Run>>,
             x: i64,
@@ -214,7 +247,7 @@ fn fragments(
             if remaining == 0 {
                 return Ok(None);
             }
-            for &end in endpoints.iter().rev().filter(|&&e| e > start) {
+            for &(end, next) in endpoints.iter().rev().filter(|&&(e, _)| e > start) {
                 if b.required_breaks.iter().any(|&v| start <= v && v < end) {
                     continue;
                 }
@@ -226,7 +259,7 @@ fn fragments(
                     return Ok(Some(vec![(start, end, run)]));
                 }
                 if let Some(mut rest) =
-                    solve(end + 1, body, endpoints, b, make, x, right, remaining - 1)?
+                    solve(next, body, endpoints, b, make, x, right, remaining - 1)?
                 {
                     rest.insert(0, (start, end, run));
                     return Ok(Some(rest));

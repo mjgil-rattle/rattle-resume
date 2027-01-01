@@ -40,6 +40,34 @@ fn resolve_checker(option: Option<String>) -> Result<PathBuf> {
     }
 }
 
+/// `latin` (default) or `any` (full Unicode text, for user-supplied fonts).
+fn parse_charset(name: &str) -> Result<Charset> {
+    match name {
+        "latin" => Ok(Charset::Latin),
+        "any" | "unicode" | "utf8" | "utf-8" => Ok(Charset::Any),
+        other => anyhow::bail!("unknown charset {other:?}: expected latin or any"),
+    }
+}
+
+/// The font book: the bundled Libertine faces, or the faces in `--fonts DIR`.
+fn load_book(fonts: Option<PathBuf>) -> Result<FontBook> {
+    match fonts {
+        Some(dir) => FontBook::from_dir(&dir),
+        None => FontBook::bundled(),
+    }
+}
+
+/// Apply the `--charset` option to a profile (the profile carries the policy;
+/// `doc.validate` reads it from `doc.profile`).
+fn apply_charset(p: &mut Profile, doc: &mut Document, name: Option<String>) -> Result<()> {
+    if let Some(name) = name {
+        let charset = parse_charset(&name)?;
+        p.charset = charset;
+        doc.profile = Some(p.clone());
+    }
+    Ok(())
+}
+
 fn export(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
@@ -57,12 +85,15 @@ fn export(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     let checker_option = options.remove("--rattle-checker");
     let assets_dir = options.remove("--assets").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown export options");
     let checker = RattleChecker::load(&resolve_checker(checker_option)?)?;
     let assets = load_assets(&doc, &input, assets_dir)?;
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let staging = bundle::stage(&out)?;
     let result = (|| -> Result<usize> {
@@ -179,6 +210,7 @@ fn export(args: &[String]) -> Result<()> {
 fn verify(args: &[String]) -> Result<()> {
     let dir = Path::new(&args[0]);
     let mut options = flags(&args[1..])?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     let checker_option = options.remove("--rattle-checker");
     ensure!(options.is_empty(), "unknown verify options");
     let manifest = bundle::check_manifest(dir)?;
@@ -190,7 +222,7 @@ fn verify(args: &[String]) -> Result<()> {
     let doc: Document = bundle::read_json(&dir.join("document.json"))?;
     let p: Profile = bundle::read_json(&dir.join("profile.json"))?;
     let plan: Plan = bundle::read_json(&dir.join("plan.json"))?;
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     ensure!(
         manifest.revision == plan.revision && manifest.pages == plan.pages,
         "bundle revision differs from plan"
@@ -255,8 +287,11 @@ fn export_rattle(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown export-rattle options");
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let bytes = resume_proof::encode_rattle(&doc, &p, &book, &plan)?;
     std::fs::write(&out, &bytes)?;
@@ -320,9 +355,12 @@ fn export_pdf(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown export-pdf options");
     let assets = load_assets(&doc, &input, assets_dir)?;
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
     let pages = accepted.plan().pages;
@@ -341,7 +379,7 @@ fn audit_pdf(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let input = PathBuf::from(options.remove("--input").context("--input is required")?);
     let pdf = PathBuf::from(options.remove("--pdf").context("--pdf is required")?);
-    let doc: Document = bundle::read_json(&input)?;
+    let mut doc: Document = bundle::read_json(&input)?;
     let mut p = match options.remove("--profile") {
         Some(path) => bundle::read_json(Path::new(&path))?,
         None => doc.profile.clone().unwrap_or_default(),
@@ -349,8 +387,11 @@ fn audit_pdf(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown audit-pdf options");
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let accepted = resume_proof::accepted_from_layout_owned(doc, p, plan, String::new());
     let bytes = std::fs::read(&pdf)?;
@@ -397,8 +438,11 @@ fn ats_cmd(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
     ensure!(options.is_empty(), "unknown ats options");
-    let book = FontBook::bundled()?;
+    let book = load_book(fonts)?;
     let plan = resume_layout::layout(&doc, &p, &book)?;
     let report = ats::report(&doc, &p, &plan, pdf.as_deref())?;
     let text = serde_json::to_string_pretty(&report)?;
@@ -429,6 +473,8 @@ fn export_docx(args: &[String]) -> Result<()> {
     if let Some(max) = options.remove("--max-pages") {
         p.max_pages = max.parse()?;
     }
+    let charset = options.remove("--charset");
+    apply_charset(&mut p, &mut doc, charset)?;
     ensure!(options.is_empty(), "unknown export-docx options");
     doc.validate()?;
     p.validate()?;
@@ -446,13 +492,26 @@ fn import_jsonresume(args: &[String]) -> Result<()> {
     let theme = options.remove("--theme");
     let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
     let profile = options.remove("--profile");
+    let charset = options.remove("--charset");
     ensure!(options.is_empty(), "unknown import-jsonresume options");
+    let imported_charset = match &charset {
+        Some(name) => Some(parse_charset(name)?),
+        None => None,
+    };
+    if let Some(charset) = imported_charset {
+        jsonresume::set_charset(charset);
+    }
     let bytes = std::fs::read(&input).with_context(|| format!("read {}", input.display()))?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).with_context(|| format!("parse {}", input.display()))?;
     let (mut doc, warnings) = jsonresume::import(&value)?;
     if let Some(path) = profile {
         doc.profile = Some(bundle::read_json(Path::new(&path))?);
+    }
+    if let Some(charset) = imported_charset {
+        let mut p = doc.profile.clone().unwrap_or_default();
+        p.charset = charset;
+        doc.profile = Some(p);
     }
     if let Some(name) = &theme {
         doc = themes::apply_to(&doc, &theme_dir, name)?;
@@ -485,10 +544,23 @@ fn import_text(args: &[String]) -> Result<()> {
     let theme = options.remove("--theme");
     let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
     let profile = options.remove("--profile");
+    let charset = options.remove("--charset");
     ensure!(options.is_empty(), "unknown import-text options");
+    let imported_charset = match &charset {
+        Some(name) => Some(parse_charset(name)?),
+        None => None,
+    };
+    if let Some(charset) = imported_charset {
+        textimport::set_charset(charset);
+    }
     let (mut doc, warnings) = textimport::import(&input)?;
     if let Some(path) = profile {
         doc.profile = Some(bundle::read_json(Path::new(&path))?);
+    }
+    if let Some(charset) = imported_charset {
+        let mut p = doc.profile.clone().unwrap_or_default();
+        p.charset = charset;
+        doc.profile = Some(p);
     }
     if let Some(name) = &theme {
         doc = themes::apply_to(&doc, &theme_dir, name)?;
@@ -522,6 +594,62 @@ fn export_jsonresume(args: &[String]) -> Result<()> {
     text.push('\n');
     std::fs::write(&out, &text)?;
     println!("Exported JSON Resume: {}", out.display());
+    Ok(())
+}
+
+fn fonts_cmd(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let fonts = options.remove("--fonts").map(PathBuf::from);
+    let input = options.remove("--input").map(PathBuf::from);
+    ensure!(options.is_empty(), "unknown fonts options");
+    let book = load_book(fonts)?;
+    let mut report = serde_json::json!({
+        "schema": 1,
+        "source": book.source(),
+        "family": book.family(),
+        "faces": [
+            {"face": "regular", "sha256": book.hash(Face::Regular)},
+            {"face": "bold", "sha256": book.hash(Face::Bold)},
+            {"face": "italic", "sha256": book.hash(Face::Italic)},
+        ],
+    });
+    if let Some(input) = input {
+        let doc: Document = bundle::read_json(&input)?;
+        // Every character of the document's text, header and right/label
+        // fields: the font-coverage diagnostic lists what the faces lack.
+        let mut text = String::new();
+        for cell in &doc.header {
+            for line in &cell.lines {
+                text.push_str(&resume_model::text(line));
+            }
+        }
+        for b in &doc.blocks {
+            text.push_str(&resume_model::text(&b.spans));
+            text.push_str(&resume_model::text(&b.right));
+            text.push_str(&resume_model::text(&b.label));
+        }
+        let mut missing = vec![];
+        for (name, face) in [
+            ("regular", Face::Regular),
+            ("bold", Face::Bold),
+            ("italic", Face::Italic),
+        ] {
+            let chars = book.missing_chars(face, &text);
+            if !chars.is_empty() {
+                missing.push(serde_json::json!({
+                    "face": name,
+                    "missing": chars.iter().map(|c| format!("U+{:04X}", *c as u32)).collect::<Vec<_>>(),
+                }));
+            }
+        }
+        report["missing_glyphs"] = serde_json::Value::Array(missing);
+        report["charset"] = serde_json::json!(doc
+            .profile
+            .as_ref()
+            .map(|p| p.charset)
+            .unwrap_or_default());
+    }
+    println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
 
@@ -562,6 +690,7 @@ fn main() {
         Some("import-text") => import_text(&args[1..]),
         Some("export-jsonresume") => export_jsonresume(&args[1..]),
         Some("themes") => themes_cmd(&args[1..]),
+        Some("fonts") => fonts_cmd(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
                 "{}",
@@ -588,6 +717,8 @@ fn main() {
                  rattle-resume export-jsonresume --input DOC.json --out RESUME.json\n\
                  rattle-resume import-text --input FILE.md|.txt|.pdf|.docx --out DOC.json [--warnings WARNINGS.json]\n\
                  rattle-resume themes [--themes-dir DIR]\n\
+                 rattle-resume fonts [--input DOC.json] [--fonts DIR]\n\
+                 Layout commands accept --charset latin|any and --fonts DIR.\n\
                  export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
                  rattle-resume profile\n\
                  rattle-resume --version\n\n\

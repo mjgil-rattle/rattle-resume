@@ -40,6 +40,19 @@ impl Face {
     }
 }
 
+/// The character policy applied to all document text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Charset {
+    /// Latin policy: printable ASCII, Latin-1/Latin Extended, combining marks
+    /// and the four typographic punctuation characters (the default).
+    #[default]
+    Latin,
+    /// Any Unicode scalar value except control characters and non-ASCII
+    /// whitespace; use with a user-supplied font that covers the text.
+    Any,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Span {
@@ -176,6 +189,11 @@ impl Document {
             self.header.is_empty() || self.header.len() == 3,
             "header requires three regions"
         );
+        let charset = self
+            .profile
+            .as_ref()
+            .map(|p| p.charset)
+            .unwrap_or_default();
         let mut ids = BTreeSet::new();
         let mut groups = BTreeSet::new();
         let mut previous_group = None;
@@ -242,7 +260,7 @@ impl Document {
             let body = text(&b.spans);
             ensure!(!body.trim().is_empty(), "{}: empty content", b.id);
             for spans in [&b.spans, &b.right, &b.label] {
-                validate_spans(spans)?;
+                validate_spans(spans, charset)?;
             }
             ensure!(
                 body.len() <= 16000
@@ -296,21 +314,34 @@ impl Document {
                 "header has 1..3 lines"
             );
             for l in &c.lines {
-                validate_spans(l)?;
+                validate_spans(l, charset)?;
                 ensure!(!text(l).is_empty(), "empty header line");
             }
         }
         Ok(())
     }
 }
-fn validate_spans(spans: &[Span]) -> Result<()> {
+/// `true` when `c` is in the Latin character policy.
+pub fn latin_character(c: char) -> bool {
+    (' '..='~').contains(&c)
+        || ('\u{00a0}'..='\u{024f}').contains(&c)
+        || ('\u{0300}'..='\u{036f}').contains(&c)
+        || "–—‘’“”".contains(c)
+}
+
+/// `true` when `c` is in the `charset` policy.
+pub fn allowed_character(c: char, charset: Charset) -> bool {
+    match charset {
+        Charset::Latin => latin_character(c),
+        // Any scalar value except C0/C1 controls and non-ASCII whitespace.
+        Charset::Any => !c.is_control() && !(c.is_whitespace() && c != ' '),
+    }
+}
+
+fn validate_spans(spans: &[Span], charset: Charset) -> Result<()> {
     for s in spans {
         for c in s.text.chars() {
-            if !((' '..='~').contains(&c)
-                || ('\u{00a0}'..='\u{024f}').contains(&c)
-                || ('\u{0300}'..='\u{036f}').contains(&c)
-                || "–—‘’“”".contains(c))
-            {
+            if !allowed_character(c, charset) {
                 bail!("unsupported character U+{:04X}", c as u32);
             }
             ensure!(c != '\u{00ad}', "invisible soft hyphen is unsupported");
@@ -336,6 +367,9 @@ fn validate_spans(spans: &[Span]) -> Result<()> {
 #[serde(default, deny_unknown_fields)]
 pub struct Profile {
     pub schema: u32,
+    /// Character policy for document text (`latin` default, `any` for
+    /// user-supplied Unicode/CJK fonts).
+    pub charset: Charset,
     pub width: i64,
     pub height: i64,
     pub margin: i64,
@@ -370,6 +404,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             schema: SCHEMA,
+            charset: Charset::Latin,
             width: pt(612),
             height: pt(792),
             margin: pt(36),

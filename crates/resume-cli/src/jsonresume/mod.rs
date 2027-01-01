@@ -18,10 +18,18 @@ use anyhow::{ensure, Context, Result};
 use resume_model::*;
 use serde_json::Value;
 
-use crate::sanitize::clean_text;
+/// Set the character policy the importer sanitizes against (shared with the
+/// text importer: `crate::sanitize::set_active`).
+pub fn set_charset(charset: Charset) {
+    crate::sanitize::set_active(charset);
+}
+
+fn clean(text: &str, warnings: &mut Vec<String>) -> String {
+    crate::sanitize::clean_text_charset(text, warnings, crate::sanitize::active())
+}
 
 fn plain(text: &str, warnings: &mut Vec<String>) -> Vec<Span> {
-    let t = clean_text(text, warnings);
+    let t = clean(text, warnings);
     if t.is_empty() {
         vec![]
     } else {
@@ -30,7 +38,7 @@ fn plain(text: &str, warnings: &mut Vec<String>) -> Vec<Span> {
 }
 
 fn linked(text: &str, link: Option<&Value>, warnings: &mut Vec<String>) -> Vec<Span> {
-    let t = clean_text(text, warnings);
+    let t = clean(text, warnings);
     if t.is_empty() {
         return vec![];
     }
@@ -77,7 +85,7 @@ fn dates(obj: &Value, warnings: &mut Vec<String>) -> Option<String> {
                 String::new()
             });
             let end = end.unwrap_or_else(|| "Present".into());
-            Some(clean_text(&format!("{start} – {end}"), warnings))
+            Some(clean(&format!("{start} – {end}"), warnings))
         }
     }
 }
@@ -640,6 +648,7 @@ pub fn import(value: &Value) -> Result<(Document, Vec<String>)> {
         source_digest: None,
         profile: Some(Profile {
             max_pages: 4,
+            charset: crate::sanitize::active(),
             ..Profile::default()
         }),
         header,

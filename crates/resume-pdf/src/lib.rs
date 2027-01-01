@@ -394,7 +394,9 @@ fn emit_with(
     );
     let fonts = [Face::Regular, Face::Bold, Face::Italic]
         .into_iter()
-        .map(|face| Font::new(book.data(face).into(), 0).context("PDF font parsing"))
+        .map(|face| {
+            Font::new(book.data(face).to_vec().into(), 0).context("PDF font parsing")
+        })
         .collect::<Result<Vec<_>>>()?;
     let mut document = Pdf::new_with(SerializeSettings {
         enable_tagging: true,

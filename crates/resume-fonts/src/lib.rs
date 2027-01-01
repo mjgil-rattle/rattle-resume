@@ -21,30 +21,62 @@ const ITALIC: &[u8] = include_bytes!("../../../assets/fonts/italic.otf");
 pub use ttf_parser::{Face as ParsedFace, GlyphId};
 
 struct LoadedFace {
-    hash: String,
     font: harfrust::Font,
     glyph_count: usize,
 }
 
-fn load_face(data: &'static [u8], hash: &'static str) -> Result<LoadedFace> {
+fn load_face(data: &[u8]) -> Result<LoadedFace> {
     let face = ttf_parser::Face::parse(data, 0)?;
     ensure!(
         face.units_per_em() == 1000 && !face.is_variable(),
         "initial PDF contract requires static 1000-UPEM fonts"
     );
     let glyph_count = face.number_of_glyphs() as usize;
-    let font = harfrust::Font::new(data, 0).context("load shaped font")?;
+    let blob: harfrust::font::Blob = data.to_vec().into();
+    let font = harfrust::Font::new(blob, 0).context("load shaped font")?;
     Ok(LoadedFace {
-        hash: hash.to_owned(),
         font,
         glyph_count,
     })
 }
 
+/// File names accepted for a face in a font directory, in preference order.
+const FONT_EXTENSIONS: [&str; 3] = ["otf", "ttf", "ttc"];
+
+/// Read `regular.*`, `bold.*` and `italic.*` from `dir` (any of `.otf`,
+/// `.ttf`, `.ttc`); the bytes are hashed with SHA-256.
+pub fn read_font_dir(dir: &std::path::Path) -> Result<[Vec<u8>; 3]> {
+    let mut out: [Vec<u8>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    for (i, name) in ["regular", "bold", "italic"].into_iter().enumerate() {
+        let path = FONT_EXTENSIONS
+            .iter()
+            .map(|ext| dir.join(format!("{name}.{ext}")))
+            .find(|p| p.is_file())
+            .with_context(|| {
+                format!(
+                    "font directory {} needs {name}.otf|.ttf|.ttc",
+                    dir.display()
+                )
+            })?;
+        out[i] = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+    }
+    Ok(out)
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 pub struct FontBook {
-    bytes: [&'static [u8]; 3],
+    bytes: [std::sync::Arc<Vec<u8>>; 3],
     hashes: [String; 3],
     fonts: [harfrust::Font; 3],
+    /// `"bundled"` for the shipped Libertine faces, `"user"` for a font
+    /// directory supplied with `--fonts DIR`.
+    source: &'static str,
+    /// Family name of the loaded faces (from the font `name` table).
+    family: String,
     plans: RefCell<HashMap<PlanKey, harfrust::ShapePlan>>,
     cache: RefCell<RunCache>,
     box_cache: [BoxCache; 3],
@@ -53,15 +85,48 @@ pub struct FontBook {
 }
 impl FontBook {
     pub fn bundled() -> Result<Self> {
-        let regular = load_face(REGULAR, env!("RATTLE_FONT_SHA256_REGULAR"))?;
-        let bold = load_face(BOLD, env!("RATTLE_FONT_SHA256_BOLD"))?;
-        let italic = load_face(ITALIC, env!("RATTLE_FONT_SHA256_ITALIC"))?;
+        let bytes = [
+            std::sync::Arc::new(REGULAR.to_vec()),
+            std::sync::Arc::new(BOLD.to_vec()),
+            std::sync::Arc::new(ITALIC.to_vec()),
+        ];
+        let hashes = [
+            env!("RATTLE_FONT_SHA256_REGULAR").to_string(),
+            env!("RATTLE_FONT_SHA256_BOLD").to_string(),
+            env!("RATTLE_FONT_SHA256_ITALIC").to_string(),
+        ];
+        Self::from_bytes(bytes, hashes, "bundled")
+    }
+    /// Load user-supplied faces from `dir` (`regular`, `bold`, `italic` with
+    /// `.otf`/`.ttf`/`.ttc` extension). The same static 1000-UPEM contract as
+    /// the bundled faces applies; the hashes are computed from the bytes.
+    pub fn from_dir(dir: &std::path::Path) -> Result<Self> {
+        let bytes = read_font_dir(dir)?;
+        let bytes = bytes.map(std::sync::Arc::new);
+        let hashes = [
+            sha256(&bytes[0]),
+            sha256(&bytes[1]),
+            sha256(&bytes[2]),
+        ];
+        Self::from_bytes(bytes, hashes, "user")
+    }
+    fn from_bytes(
+        bytes: [std::sync::Arc<Vec<u8>>; 3],
+        hashes: [String; 3],
+        source: &'static str,
+    ) -> Result<Self> {
+        let regular = load_face(&bytes[0])?;
+        let bold = load_face(&bytes[1])?;
+        let italic = load_face(&bytes[2])?;
         let glyph_counts = [regular.glyph_count, bold.glyph_count, italic.glyph_count];
         let box_cache = std::array::from_fn(|i| RefCell::new(vec![None; glyph_counts[i]]));
+        let family = family_name(&bytes[0]).unwrap_or_else(|| "unknown".into());
         Ok(Self {
-            bytes: [REGULAR, BOLD, ITALIC],
-            hashes: [regular.hash, bold.hash, italic.hash],
+            bytes,
+            hashes,
             fonts: [regular.font, bold.font, italic.font],
+            source,
+            family,
             plans: RefCell::new(HashMap::new()),
             cache: RefCell::new(HashMap::new()),
             box_cache,
@@ -69,11 +134,31 @@ impl FontBook {
             ascii_present: RefCell::new([[false; 128]; 3]),
         })
     }
+    /// `"bundled"` or `"user"`.
+    pub fn source(&self) -> &'static str {
+        self.source
+    }
+    /// Family name of the regular face.
+    pub fn family(&self) -> &str {
+        &self.family
+    }
+    /// Characters of `text` the face has no glyph for (the shaper would fail
+    /// on them with `missing glyph`); the font-coverage diagnostic.
+    pub fn missing_chars(&self, face: Face, text: &str) -> Vec<char> {
+        let font = harfrust::ShaperFont::new(&self.fonts[face.index()]);
+        let mut out: Vec<char> = vec![];
+        for c in text.chars() {
+            if font.nominal_glyph(c as u32).is_none() && !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out
+    }
     pub fn parsed(&self, face: Face) -> Result<ParsedFace<'_>> {
         Ok(ttf_parser::Face::parse(self.data(face), 0)?)
     }
-    pub fn data(&self, face: Face) -> &'static [u8] {
-        self.bytes[face.index()]
+    pub fn data(&self, face: Face) -> &[u8] {
+        &self.bytes[face.index()]
     }
     pub fn hash(&self, face: Face) -> &str {
         &self.hashes[face.index()]
@@ -386,4 +471,19 @@ pub fn fits(runs: &[Run], left: i64, right: i64) -> bool {
             && r.x + r.shape.advance <= right
             && run_bounds(r).all(|b| b.left >= left && b.right <= right)
     })
+}
+
+/// Family name (name ID 16 typographic family or ID 1 family) of a face.
+fn family_name(data: &[u8]) -> Option<String> {
+    let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let name = face
+        .names()
+        .into_iter()
+        .find(|n| n.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY && n.is_unicode())
+        .or_else(|| {
+            face.names()
+                .into_iter()
+                .find(|n| n.name_id == ttf_parser::name_id::FAMILY && n.is_unicode())
+        })?;
+    name.to_string()
 }
