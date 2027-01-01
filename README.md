@@ -104,6 +104,22 @@ included.
   - rebuild from `lib/`, `bin/`, and `Rattle.json` with the Rattle preview
     toolchain (`cargo rattle prove`; see `docs/DESIGN.md`).
 
+## Install
+
+- **From source**: `cargo install --path crates/resume-cli --locked` (or
+  `cargo build --release --locked` and use `target/release/rattle-resume`).
+- **Prebuilt tarball**: each tagged release carries
+  `rattle-resume-<version>-<target>.tar.gz` (the CLI, `LICENSE`,
+  `THIRD_PARTY_NOTICES.md`, `README.md`) with a `SHA256SUMS` file. Verify with
+  `sha256sum -c SHA256SUMS` and put `rattle-resume` on `PATH`.
+- **Make a release archive locally**: `scripts/package.sh` writes
+  `dist/rattle-resume-<version>-<target>.tar.gz` and `dist/SHA256SUMS`
+  (the `release` workflow runs the same script on `v*` tags).
+- **Container**: `docker build -t rattle-resume .` then
+  `docker run --rm -v "$PWD":/work -w /work rattle-resume export-pdf ...`
+  (the image ships Poppler and the themes directory).
+- `rattle-resume --version` prints the CLI version.
+
 ## Quick start
 
 ```sh

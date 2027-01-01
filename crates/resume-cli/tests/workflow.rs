@@ -149,6 +149,17 @@ fn help_profile_and_unknown_commands() {
         assert!(stdout.contains("RATTLE_CHECKER"));
     }
 
+    for args in [vec!["--version"], vec!["version"], vec!["-V"]] {
+        let output = run(&args);
+        assert_ok(&output, "version");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.starts_with("rattle-resume "),
+            "version output: {stdout}"
+        );
+        assert!(stdout.trim().split(' ').nth(1).unwrap().contains('.'));
+    }
+
     let output = run(&["profile"]);
     assert_ok(&output, "profile");
     let profile: Profile = serde_json::from_slice(&output.stdout).unwrap();

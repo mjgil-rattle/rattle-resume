@@ -813,3 +813,23 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   empty input rejected).
 - `cargo test --release --locked` → all suites green (incl. the 5 JSON Resume
   tests); `cargo build --release --locked` warning-free.
+
+## ROADMAP item 10 — packaging and CI
+
+- `rattle-resume --version` (also `version`, `-V`) prints
+  `rattle-resume 0.1.0` (the CLI crate version); covered by
+  `crates/resume-cli/tests/workflow.rs::help_profile_and_unknown_commands`.
+- `scripts/package.sh` builds `dist/rattle-resume-<version>-<target>.tar.gz`
+  (the release binary, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `README.md`) and
+  `dist/SHA256SUMS`; the target comes from `rustc -vV` (override `TARGET`).
+  Ran on this host: `dist/rattle-resume-0.1.0-aarch64-unknown-linux-gnu.tar.gz`,
+  SHA-256 `11b76349…a671a` (dist/ is git-ignored).
+- `.github/workflows/release.yml`: on `v*` tags — build, test, `scripts/demo.sh`
+  with the prebuilt checker, `scripts/package.sh`, and `gh release create/upload`
+  of the tarball and `SHA256SUMS`.
+- `Dockerfile`: rust 1.94.1 build stage → debian bookworm-slim runtime with
+  Poppler, the binary, themes and the prebuilt checker.
+- README: an Install section (cargo install, prebuilt tarball + `sha256sum -c
+  SHA256SUMS`, `scripts/package.sh`, container, `--version`).
+- CI already exists (`.github/workflows/ci.yml` build + test + demo with the
+  proved checker; `ci/typst-parity.yml` for the parity gate).

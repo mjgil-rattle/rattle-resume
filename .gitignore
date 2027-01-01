@@ -7,3 +7,4 @@ bundle-*/
 local-data/
 __pycache__/
 *.pyc
+dist/

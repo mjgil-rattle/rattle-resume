@@ -533,6 +533,10 @@ fn main() {
             );
             Ok(())
         }
+        Some("--version") | Some("-V") | Some("version") if args.len() == 1 => {
+            println!("rattle-resume {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Some("--help") | Some("help") | None => {
             println!(
                 "rattle-resume export --input DOC.json --out NEW_BUNDLE --rattle-checker PATH [--profile PROFILE.json] [--max-pages N]\n\
@@ -548,7 +552,8 @@ fn main() {
                  rattle-resume export-jsonresume --input DOC.json --out RESUME.json\n\
                  rattle-resume themes [--themes-dir DIR]\n\
                  export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
-                 rattle-resume profile\n\n\
+                 rattle-resume profile\n\
+                 rattle-resume --version\n\n\
                  Export requires Poppler pdftotext and a proved Rattle checker executable.\n\
                  Set RATTLE_CHECKER instead of passing --rattle-checker. Coordinates are integer 1/4096 PDF points."
             );
