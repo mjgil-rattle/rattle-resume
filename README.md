@@ -72,6 +72,10 @@ included.
   JSON Resume v1.0.0 file onto the document model (with warnings for fields
   that have no place in the model) and back; the full block list is kept in
   `x_rattle_resume` so the round trip is lossless.
+- **Conservative text importer** (`import-text`): read Markdown, plain text,
+  DOCX or PDF into a document model file (headings → sections, list items →
+  bullets, inline bold/italic/links), preserving the source text and
+  reporting anything it cannot represent in a warning list.
 
 ## Repository layout
 

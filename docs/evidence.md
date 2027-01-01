@@ -833,3 +833,35 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   SHA256SUMS`, `scripts/package.sh`, container, `--version`).
 - CI already exists (`.github/workflows/ci.yml` build + test + demo with the
   proved checker; `ci/typst-parity.yml` for the parity gate).
+
+## ROADMAP item 8 — conservative text importer
+
+- `rattle-resume import-text --input FILE.md|.txt|.pdf|.docx --out DOC.json
+  [--profile PROFILE.json] [--theme NAME] [--warnings WARNINGS.json]`
+  (`crates/resume-cli/src/textimport/`): reads a résumé in any of the four
+  formats and writes a canonical document that can be reviewed and exported
+  (`export-pdf` verified).
+  - Markdown (`markdown.rs`): ATX headings (`#` → bold paragraph and a
+    warning, `##` → section, `###`+ → bold compact line), list items → bullets
+    (bullets over the two-line policy become paragraphs with a warning),
+    paragraphs, inline `**bold**`, `*italic*`/`_italic_`, `` `code` ``
+    (markers dropped), `[text](url)` → a linked span. Code fences, tables,
+    images and blockquotes are kept as text and reported; fence/quote markers
+    are dropped.
+  - Plain text: blank-line paragraphs, `-`/`*`/`•`/`+` lines → bullets.
+  - DOCX (`office.rs`): `word/document.xml` is read from the ZIP (stored or
+    deflated; `flate2`), `Heading1` → section, `ListBullet` → bullet,
+    `Header` → bold paragraph (with a warning that the header was flattened),
+    `<w:b/>`/`<w:i/>` → faces, `<w:tab/>` → ` – ` separator; hyperlinks are
+    reported as plain text.
+  - PDF (`office.rs`): Poppler `pdftotext -layout` → paragraphs and bullets,
+    with a warning that the structure is a best-effort guess.
+  - `sanitize::clean_text` (shared with the JSON Resume adapter) replaces
+    characters outside the document policy and reports each substitution.
+  - Warnings are de-duplicated and written as `{"warnings": [...]}` when
+    `--warnings` is given.
+- Tests: `crates/resume-cli/tests/import_text.rs` (5 tests: Markdown mapping
+  and inline styles/links, plain text, DOCX read-back of `export-docx`,
+  PDF via `pdftotext`, unknown extension / empty input rejected).
+- `cargo test --release --locked` → all suites green; `cargo build --release
+  --locked` warning-free. `flate2` was added to `resume-cli` (workspace dep).

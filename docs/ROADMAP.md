@@ -25,10 +25,11 @@ ordinary users.
 > Status (2026-12-31): items 1–4 are implemented in the CLI — `export-docx`,
 > `ats`, the `--yaml`/`.yaml` authoring front end and the JSON Resume adapter
 > (`import-jsonresume` / `export-jsonresume`); item 5 is the nine theme
-> presets completed with the typst-parity work; item 10 has `--version`,
-> `scripts/package.sh`, a `Dockerfile` and the `release` workflow (see
-> `docs/evidence.md`). Items 6–9 remain open (no native macOS checker build,
-> no browser editor, no PDF/Word/Markdown importer, no CJK policy yet).
+> presets completed with the typst-parity work; item 8 has the conservative
+> text importer (`import-text` for Markdown/plain text/PDF/DOCX); item 10 has
+> `--version`, `scripts/package.sh`, a `Dockerfile` and the `release` workflow
+> (see `docs/evidence.md`). Items 6, 7 and 9 remain open (no native macOS
+> checker build, no browser editor, no configurable Unicode/CJK policy).
 
 1. **DOCX / Word export.** Word is still requested by recruiters, universities,
    and applicant-tracking portals. Competitors with DOCX output include
