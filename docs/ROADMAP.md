@@ -30,7 +30,9 @@ ordinary users.
 > `--version`, `scripts/package.sh`, a `Dockerfile` and the `release` workflow
 > (see `docs/evidence.md`); item 9 has the `--charset latin|any` policy,
 > `--fonts DIR` user font faces, CJK line breaking and the `fonts` coverage
-> diagnostic. Item 7 is in progress (local preview/editor). Item 6 remains
+> diagnostic; item 7 has the static `preview` (HTML/SVG from the accepted
+> plan) and the local editor server `serve` (form-based editing, drag
+> ordering, theme picker, live SVG preview, PDF export, save). Item 6 remains
 > open (no native macOS checker build).
 
 1. **DOCX / Word export.** Word is still requested by recruiters, universities,

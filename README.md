@@ -76,6 +76,14 @@ included.
   DOCX or PDF into a document model file (headings → sections, list items →
   bullets, inline bold/italic/links), preserving the source text and
   reporting anything it cannot represent in a warning list.
+- **Local preview and editor**: `preview` writes a self-contained HTML/SVG
+  rendering of the accepted plan; `serve` starts a localhost editor with
+  form-based block editing, drag ordering, a theme picker, live preview and
+  PDF export.
+- **Unicode policy and user fonts**: `--charset latin|any`, `--fonts DIR`
+  (`regular`/`bold`/`italic` `.otf`/`.ttf`/`.ttc`, static 1000-UPEM, digests
+  recorded in bundles), CJK line breaking and the `fonts` coverage
+  diagnostic.
 
 ## Repository layout
 
@@ -151,6 +159,10 @@ cargo build --release --locked
 # Independently reopen and replay every artifact in the bundle
 ./target/release/rattle-resume verify bundle-resume \
   --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+
+# Browser preview (static HTML) and the local editor server
+./target/release/rattle-resume preview --input examples/resume.json --out resume.html --theme classic
+./target/release/rattle-resume serve --input examples/resume.json --port 8787
 
 # Word export, ATS report, and a YAML or JSON Resume source
 ./target/release/rattle-resume export-docx \

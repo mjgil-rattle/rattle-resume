@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rattle-resume editor</title>
+<style>
+  :root { --bg:#e9e9ee; --panel:#f7f7fa; --line:#c9c9d4; --accent:#1f4e8c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); font:13px/1.35 system-ui, sans-serif; color:#222; }
+  header { display:flex; align-items:center; gap:12px; padding:8px 14px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:14px; margin:0 8px 0 0; font-weight:600; }
+  header label { display:flex; align-items:center; gap:4px; }
+  header button { padding:4px 10px; }
+  #status { flex:1; text-align:right; color:#555; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #error { color:#a40000; }
+  main { display:grid; grid-template-columns: minmax(360px, 44%) 1fr; gap:0; height: calc(100vh - 46px); }
+  #editor { overflow:auto; padding:10px 12px 60px; background:var(--panel); border-right:1px solid var(--line); }
+  #preview { overflow:auto; padding:16px; display:flex; flex-direction:column; align-items:center; gap:16px; }
+  #preview svg { background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.25); max-width:100%; height:auto; }
+  fieldset { border:1px solid var(--line); border-radius:4px; margin:8px 0; padding:6px 8px 8px; background:#fff; }
+  legend { font-weight:600; padding:0 4px; }
+  .row { display:flex; gap:6px; align-items:center; margin:3px 0; }
+  .row > label { width:72px; color:#555; flex:none; }
+  .row input[type=text], .row select, .row textarea { flex:1; min-width:0; font:inherit; padding:2px 4px; border:1px solid var(--line); border-radius:3px; }
+  .row input[type=number] { width:70px; font:inherit; padding:2px 4px; border:1px solid var(--line); border-radius:3px; }
+  textarea { resize:vertical; min-height:30px; }
+  .blocks { list-style:none; padding:0; margin:0; }
+  .block { border:1px solid var(--line); border-radius:4px; background:#fff; margin:6px 0; padding:4px 6px; }
+  .block.drag { opacity:.45; }
+  .block.over { outline:2px dashed var(--accent); }
+  .block .head { display:flex; gap:6px; align-items:center; cursor:grab; }
+  .block .head .id { font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .block .handle { cursor:grab; color:#888; user-select:none; }
+  .block .remove { color:#a40000; cursor:pointer; border:none; background:none; font-size:15px; }
+  .block .meta { color:#777; font-size:11px; margin-left:6px; }
+  .block .body { margin-top:3px; }
+  .hint { color:#777; font-size:11px; margin:2px 0 6px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>rattle-resume editor</h1>
+  <label>Theme <select id="theme"><option value="">(none)</option></select></label>
+  <button id="addBlock" type="button">+ block</button>
+  <button id="addSection" type="button">+ section</button>
+  <button id="save" type="button">Save JSON</button>
+  <button id="download" type="button">Download PDF</button>
+  <span id="status"></span>
+</header>
+<main>
+  <section id="editor">
+    <fieldset id="headerBox"><legend>Header</legend></fieldset>
+    <fieldset id="profileBox"><legend>Profile</legend></fieldset>
+    <fieldset id="blocksBox"><legend>Blocks <span class="hint">(drag the ⠿ handle to reorder)</span></legend>
+      <ol class="blocks" id="blocks"></ol>
+    </fieldset>
+  </section>
+  <section id="preview"></section>
+</main>
+<script>
+'use strict';
+let state = null;       // {doc, theme, themes, input}
+let theme = "";
+let renderSeq = 0;
+let renderTimer = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)};
+  const res = await fetch(path, opt);
+  const type = res.headers.get("content-type") || "";
+  if (type.includes("application/json")) return res.json();
+  return res;
+}
+
+function setStatus(text, isError) {
+  const el = $("status");
+  el.textContent = text;
+  el.style.color = isError ? "#a40000" : "#555";
+}
+
+// ---- form -> model -------------------------------------------------------
+
+function linesToText(lines) { return lines.map((l) => l.map((s) => s.text).join("")).join("\n"); }
+function textToLines(text) {
+  return text.split("\n").map((line) => line.length ? [{text: line, face: "regular", link: null, small: false, small_caps: false}] : [])
+             .filter((l) => l.length);
+}
+function spansText(spans) { return (spans || []).map((s) => s.text).join(""); }
+function ensureSpans(spans) { return (spans && spans.length) ? spans : [{text: "", face: "regular", link: null, small: false, small_caps: false}]; }
+function setSpansText(block, field, value) {
+  const cur = ensureSpans(block[field]);
+  const first = cur[0];
+  const links = cur.find((s) => s.link);
+  cur.length = 0;
+  cur.push(Object.assign({}, first, {text: value, link: links ? links.link : null}));
+  block[field] = value.length ? cur : [];
+}
+
+function renderHeaderForm() {
+  const box = $("headerBox");
+  const cells = state.doc.header || [];
+  let html = "";
+  for (let i = 0; i < 3; i++) {
+    const cell = cells[i];
+    html += `<div class="row"><label>cell ${i + 1}</label><textarea class="hdr" data-cell="${i}" rows="2" placeholder="one line per row">${esc(cell ? linesToText(cell.lines) : "")}</textarea></div>`;
+  }
+  html += `<div class="hint">A document header has three cells (left links / name, label, contact / location). Leave all empty for no header.</div>`;
+  box.innerHTML = '<legend>Header</legend>' + html;
+  box.querySelectorAll(".hdr").forEach((ta) => {
+    ta.addEventListener("input", () => {
+      const i = +ta.dataset.cell;
+      const lines = textToLines(ta.value);
+      if (!state.doc.header || !state.doc.header.length) {
+        state.doc.header = [0, 1, 2].map(() => ({lines: []}));
+      }
+      state.doc.header[i] = {lines};
+      if (state.doc.header.every((c) => c.lines.length === 0)) state.doc.header = [];
+      scheduleRender();
+    });
+  });
+}
+
+function renderProfileForm() {
+  const box = $("profileBox");
+  const p = state.doc.profile || {};
+  const num = (key, label, step) => `<div class="row"><label>${label}</label><input type="number" data-prof="${key}" step="${step || 1}" value="${p[key] ?? ""}"></div>`;
+  box.innerHTML = '<legend>Profile</legend>'
+    + `<div class="row"><label>max_pages</label><input type="number" data-prof="max_pages" min="1" max="20" value="${p.max_pages ?? 1}"></div>`
+    + num("margin", "margin")
+    + num("body_size", "body_size")
+    + num("heading_size", "heading_size")
+    + num("width", "width")
+    + num("height", "height")
+    + `<div class="row"><label>charset</label><select data-prof="charset"><option value="latin">latin</option><option value="any">any</option></select></div>`
+    + `<div class="hint">Geometry values are 1/4096 pt grid units (10 pt = 40960). The theme, when chosen, supplies the profile.</div>`;
+  const cs = box.querySelector('select[data-prof="charset"]');
+  if (cs) cs.value = p.charset || "latin";
+  box.querySelectorAll("[data-prof]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const key = input.dataset.prof;
+      if (!state.doc.profile) state.doc.profile = {};
+      if (key === "charset") state.doc.profile.charset = input.value;
+      else {
+        const v = parseInt(input.value, 10);
+        if (!Number.isNaN(v)) state.doc.profile[key] = v;
+      }
+      scheduleRender();
+    });
+  });
+}
+
+const KINDS = ["section", "row", "compact", "paragraph", "bullet"];
+
+function renderBlock(b, index) {
+  const li = document.createElement("li");
+  li.className = "block";
+  li.draggable = true;
+  li.dataset.index = index;
+  const kindOpts = KINDS.map((k) => `<option value="${k}" ${b.kind === k ? "selected" : ""}>${k}</option>`).join("");
+  li.innerHTML = `
+    <div class="head">
+      <span class="handle" title="drag to reorder">⠿</span>
+      <span class="id">${esc(b.id)}</span>
+      <span class="meta">${esc(b.kind)}</span>
+      <select class="kind" title="kind">${kindOpts}</select>
+      <button class="remove" title="delete block">✕</button>
+    </div>
+    <div class="body">
+      <div class="row"><label>text</label><textarea class="spans" data-field="spans" rows="1">${esc(spansText(b.spans))}</textarea></div>
+      <div class="row hidden if-not-supported"><label>right</label><input type="text" class="spans" data-field="right" value="${esc(spansText(b.right))}"></div>
+      <div class="row hidden if-not-supported"><label>label</label><input type="text" class="spans" data-field="label" value="${esc(spansText(b.label))}"></div>
+      <div class="row hidden"><label>max_lines</label><input type="number" class="maxlines" min="1" max="8" value="${b.max_lines ?? 1}"></div>
+    </div>`;
+  const body = li.querySelector(".body");
+  const refreshVisibility = () => {
+    const k = b.kind;
+    li.querySelectorAll(".if-not-supported").forEach((row) => row.classList.remove("hidden"));
+    li.querySelectorAll(".row").forEach((row) => {
+      const label = row.querySelector("label")?.textContent;
+      if (label === "right") row.classList.toggle("hidden", k !== "row");
+      if (label === "label") row.classList.toggle("hidden", k !== "bullet");
+      if (label === "max_lines") row.classList.toggle("hidden", k === "section");
+    });
+  };
+  refreshVisibility();
+  li.querySelector(".kind").addEventListener("change", (e) => {
+    b.kind = e.target.value;
+    if (b.kind === "section") { b.keep_next = true; b.max_lines = 1; }
+    if (b.kind !== "row") b.right = [];
+    if (b.kind !== "bullet") b.label = [];
+    if (b.kind === "bullet" && b.max_lines > 2) b.max_lines = 2;
+    li.querySelector(".meta").textContent = b.kind;
+    refreshVisibility();
+    scheduleRender();
+  });
+  li.querySelector(".maxlines").addEventListener("change", (e) => {
+    const v = parseInt(e.target.value, 10);
+    if (!Number.isNaN(v)) { b.max_lines = Math.max(1, Math.min(8, v)); scheduleRender(); }
+  });
+  li.querySelector(".remove").addEventListener("click", () => {
+    state.doc.blocks.splice(index, 1);
+    fixLayoutOrder();
+    renderBlocksForm();
+    scheduleRender();
+  });
+  li.querySelectorAll(".spans").forEach((el) => {
+    el.addEventListener("input", () => {
+      setSpansText(b, el.dataset.field, el.value);
+      scheduleRender();
+    });
+  });
+  // drag and drop reorder
+  li.addEventListener("dragstart", (e) => {
+    e.dataTransfer.setData("text/x-block-index", String(index));
+    e.dataTransfer.effectAllowed = "move";
+    li.classList.add("drag");
+  });
+  li.addEventListener("dragend", () => li.classList.remove("drag"));
+  li.addEventListener("dragover", (e) => { e.preventDefault(); li.classList.add("over"); });
+  li.addEventListener("dragleave", () => li.classList.remove("over"));
+  li.addEventListener("drop", (e) => {
+    e.preventDefault();
+    li.classList.remove("over");
+    const from = parseInt(e.dataTransfer.getData("text/x-block-index"), 10);
+    if (Number.isNaN(from) || from === index) return;
+    const blocks = state.doc.blocks;
+    const [moved] = blocks.splice(from, 1);
+    blocks.splice(index, 0, moved);
+    fixLayoutOrder();
+    renderBlocksForm();
+    scheduleRender();
+  });
+  return li;
+}
+
+// Keep the layout leaf order equal to the block order (the model requires
+// the leaves to list every block id in document order).
+function fixLayoutOrder() {
+  const layout = state.doc.layout;
+  if (!layout) return;
+  const ids = state.doc.blocks.map((b) => b.id);
+  let next = 0;
+  (function visit(node) {
+    if (node.kind === "blocks") {
+      const take = (node.ids || []).length;
+      const end = Math.min(next + take, ids.length);
+      node.ids = ids.slice(next, end);
+      next = end;
+    }
+    (node.children || []).forEach(visit);
+  })(layout);
+}
+
+function renderBlocksForm() {
+  const list = $("blocks");
+  list.innerHTML = "";
+  state.doc.blocks.forEach((b, i) => list.appendChild(renderBlock(b, i)));
+}
+
+function renderAll() {
+  $("editor").innerHTML = `
+    <fieldset id="headerBox"><legend>Header</legend></fieldset>
+    <fieldset id="profileBox"><legend>Profile</legend></fieldset>
+    <fieldset id="blocksBox"><legend>Blocks <span class="hint">(drag the ⠿ handle to reorder)</span></legend>
+      <ol class="blocks" id="blocks"></ol>
+    </fieldset>`;
+  renderHeaderForm();
+  renderProfileForm();
+  renderBlocksForm();
+}
+
+// ---- model -> server -> preview -----------------------------------------
+
+function scheduleRender() {
+  setStatus("editing…");
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(doRender, 150);
+}
+
+async function doRender() {
+  const seq = ++renderSeq;
+  try {
+    const reply = await api("/api/render", {doc: state.doc, theme});
+    if (seq !== renderSeq) return;
+    if (!reply.ok) {
+      setStatus(reply.error, true);
+      return;
+    }
+    $("preview").innerHTML = reply.pages.join("\n");
+    setStatus(`${reply.page_count} page(s)` + (theme ? ` · theme ${theme}` : ""));
+  } catch (err) {
+    if (seq === renderSeq) setStatus(String(err), true);
+  }
+}
+
+async function doSave() {
+  const reply = await api("/api/save", {doc: state.doc});
+  if (reply.ok) setStatus(`saved ${reply.path}`);
+  else setStatus(reply.error, true);
+}
+
+async function doDownload() {
+  const res = await fetch("/api/pdf", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({doc: state.doc, theme})});
+  if (!res.ok) {
+    let msg = "PDF export failed";
+    try { msg = (await res.json()).error || msg; } catch (e) {}
+    setStatus(msg, true);
+    return;
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "resume.pdf";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setStatus("PDF exported");
+}
+
+const newId = (prefix) => {
+  const ids = new Set(state.doc.blocks.map((b) => b.id));
+  let n = 1;
+  while (ids.has(`${prefix}-${n}`)) n++;
+  return `${prefix}-${n}`;
+};
+
+async function boot() {
+  state = await api("/api/state");
+  theme = state.theme || "";
+  const sel = $("theme");
+  sel.innerHTML = '<option value="">(none)</option>' + (state.themes || []).map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+  sel.value = theme;
+  sel.addEventListener("change", () => { theme = sel.value; scheduleRender(); });
+  $("addBlock").addEventListener("click", () => {
+    state.doc.blocks.push({id: newId("block"), kind: "paragraph", spans: [{text: "New paragraph", face: "regular", link: null, small: false, small_caps: false}], right: [], label: [], required_breaks: [], max_lines: 1, min_lines: 1, keep_next: false, paragraph_before: false, space_after: 0});
+    fixLayoutOrder();
+    renderBlocksForm();
+    scheduleRender();
+  });
+  $("addSection").addEventListener("click", () => {
+    state.doc.blocks.push({id: newId("section"), kind: "section", spans: [{text: "New Section", face: "regular", link: null, small: false, small_caps: false}], right: [], label: [], required_breaks: [], max_lines: 1, min_lines: 1, keep_next: true, paragraph_before: false, space_after: 0});
+    fixLayoutOrder();
+    renderBlocksForm();
+    scheduleRender();
+  });
+  $("save").addEventListener("click", doSave);
+  $("download").addEventListener("click", doDownload);
+  renderAll();
+  doRender();
+}
+boot();
+</script>
+</body>
+</html>

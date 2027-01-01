@@ -903,3 +903,40 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   Libertine faces and DejaVu, which has no CJK coverage and is 2048 UPEM);
   the `any` policy plus `--fonts DIR` is the documented path — a CJK font
   directory supplies `regular`/`bold`/`italic` faces.
+
+## ROADMAP item 7 — local browser preview and editor
+
+- `rattle-resume preview --input DOC.json --out FILE.html [--theme NAME]
+  [--profile P] [--max-pages N] [--charset latin|any] [--fonts DIR]`
+  (`crates/resume-cli/src/preview/core.rs`): a self-contained HTML file with
+  one SVG per page drawn from the accepted plan — page size, region
+  decorations (fills, rules, circles; images as placeholders), header lines,
+  block prefixes/lines/right runs, markers, rules; runs at their plan
+  positions with bold/italic/small-caps/link styling. Typography in the
+  browser uses a generic serif face (advances approximate); the geometry is
+  the accepted layout. No scripts, no external resources, no checker/Poppler.
+- `rattle-resume serve --input DOC.json [--out DOC.json] [--theme NAME]
+  [--themes-dir DIR] [--fonts DIR] [--max-pages N] [--host 127.0.0.1]
+  [--port 8787]` (`crates/resume-cli/src/preview/server.rs` +
+  `editor.html`): a single-threaded localhost HTTP server (std only) with the
+  editor page and a JSON API:
+  - `GET /` — the editor: header cell inputs, profile fields (max_pages,
+    margin, body_size, heading_size, width, height, charset), a theme picker,
+    the block list (kind select, text/right/label/max_lines fields, delete,
+    add block/section) with HTML5 drag-and-drop reordering, a live SVG
+    preview (debounced `POST /api/render`), Save and Download PDF buttons.
+  - `GET /api/state`, `POST /api/render` (`{doc, theme}` → SVG pages or
+    `{ok:false, error}`), `POST /api/pdf` (the PDF bytes, same emission as
+    `export-pdf`), `POST /api/save` (`doc` → JSON written to `--out` or the
+    input path via temp file + rename; the input is untouched when `--out`
+    is set). Request bodies are capped at 8 MiB.
+  - With a theme, a reordered document is accepted: the theme's layout leaves
+    keep their slots and take the new block order (so drag ordering works
+    under a layout tree).
+- Tests: `crates/resume-cli/tests/preview.rs` (4 tests: static preview with
+  one SVG per page and source text, invalid document rejected, the server
+  round trip — state, render, edited text, reorder, invalid document,
+  theme, PDF export, save to `--out` keeping the input, 404 — and theme
+  reorder); `node --check` accepts the editor script.
+- `cargo test --release --locked` → all suites green; `cargo build --release
+  --locked` warning-free.

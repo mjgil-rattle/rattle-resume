@@ -1,6 +1,8 @@
 mod ats;
 mod audit;
+mod commands;
 mod jsonresume;
+mod preview;
 mod sanitize;
 mod textimport;
 mod bundle;
@@ -16,7 +18,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn flags(args: &[String]) -> Result<BTreeMap<String, String>> {
+pub fn flags(args: &[String]) -> Result<BTreeMap<String, String>> {
     ensure!(args.len() % 2 == 0, "options require values");
     let mut out = BTreeMap::new();
     for pair in args.chunks(2) {
@@ -50,7 +52,7 @@ fn parse_charset(name: &str) -> Result<Charset> {
 }
 
 /// The font book: the bundled Libertine faces, or the faces in `--fonts DIR`.
-fn load_book(fonts: Option<PathBuf>) -> Result<FontBook> {
+pub fn load_book(fonts: Option<PathBuf>) -> Result<FontBook> {
     match fonts {
         Some(dir) => FontBook::from_dir(&dir),
         None => FontBook::bundled(),
@@ -59,7 +61,7 @@ fn load_book(fonts: Option<PathBuf>) -> Result<FontBook> {
 
 /// Apply the `--charset` option to a profile (the profile carries the policy;
 /// `doc.validate` reads it from `doc.profile`).
-fn apply_charset(p: &mut Profile, doc: &mut Document, name: Option<String>) -> Result<()> {
+pub fn apply_charset(p: &mut Profile, doc: &mut Document, name: Option<String>) -> Result<()> {
     if let Some(name) = name {
         let charset = parse_charset(&name)?;
         p.charset = charset;
@@ -597,62 +599,6 @@ fn export_jsonresume(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn fonts_cmd(args: &[String]) -> Result<()> {
-    let mut options = flags(args)?;
-    let fonts = options.remove("--fonts").map(PathBuf::from);
-    let input = options.remove("--input").map(PathBuf::from);
-    ensure!(options.is_empty(), "unknown fonts options");
-    let book = load_book(fonts)?;
-    let mut report = serde_json::json!({
-        "schema": 1,
-        "source": book.source(),
-        "family": book.family(),
-        "faces": [
-            {"face": "regular", "sha256": book.hash(Face::Regular)},
-            {"face": "bold", "sha256": book.hash(Face::Bold)},
-            {"face": "italic", "sha256": book.hash(Face::Italic)},
-        ],
-    });
-    if let Some(input) = input {
-        let doc: Document = bundle::read_json(&input)?;
-        // Every character of the document's text, header and right/label
-        // fields: the font-coverage diagnostic lists what the faces lack.
-        let mut text = String::new();
-        for cell in &doc.header {
-            for line in &cell.lines {
-                text.push_str(&resume_model::text(line));
-            }
-        }
-        for b in &doc.blocks {
-            text.push_str(&resume_model::text(&b.spans));
-            text.push_str(&resume_model::text(&b.right));
-            text.push_str(&resume_model::text(&b.label));
-        }
-        let mut missing = vec![];
-        for (name, face) in [
-            ("regular", Face::Regular),
-            ("bold", Face::Bold),
-            ("italic", Face::Italic),
-        ] {
-            let chars = book.missing_chars(face, &text);
-            if !chars.is_empty() {
-                missing.push(serde_json::json!({
-                    "face": name,
-                    "missing": chars.iter().map(|c| format!("U+{:04X}", *c as u32)).collect::<Vec<_>>(),
-                }));
-            }
-        }
-        report["missing_glyphs"] = serde_json::Value::Array(missing);
-        report["charset"] = serde_json::json!(doc
-            .profile
-            .as_ref()
-            .map(|p| p.charset)
-            .unwrap_or_default());
-    }
-    println!("{}", serde_json::to_string_pretty(&report)?);
-    Ok(())
-}
-
 fn themes_cmd(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
@@ -690,7 +636,9 @@ fn main() {
         Some("import-text") => import_text(&args[1..]),
         Some("export-jsonresume") => export_jsonresume(&args[1..]),
         Some("themes") => themes_cmd(&args[1..]),
-        Some("fonts") => fonts_cmd(&args[1..]),
+        Some("fonts") => commands::fonts_cmd(&args[1..]),
+        Some("preview") => commands::preview_cmd(&args[1..]),
+        Some("serve") => commands::serve_cmd(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
                 "{}",
@@ -718,6 +666,8 @@ fn main() {
                  rattle-resume import-text --input FILE.md|.txt|.pdf|.docx --out DOC.json [--warnings WARNINGS.json]\n\
                  rattle-resume themes [--themes-dir DIR]\n\
                  rattle-resume fonts [--input DOC.json] [--fonts DIR]\n\
+                 rattle-resume preview --input DOC.json --out FILE.html [--theme NAME] [--profile P] [--charset latin|any]\n\
+                 rattle-resume serve --input DOC.json [--port 8787] [--host 127.0.0.1] [--out DOC.json] [--theme NAME]\n\
                  Layout commands accept --charset latin|any and --fonts DIR.\n\
                  export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
                  rattle-resume profile\n\
