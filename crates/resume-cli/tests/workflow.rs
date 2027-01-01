@@ -116,6 +116,16 @@ fn prebuilt_checker() -> Option<PathBuf> {
     if !path.is_file() {
         return None;
     }
+    // A dataset or archive copy of the source tree can lose the executable
+    // bit: make the shipped checker runnable when the file is ours to chmod.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).ok()?.permissions().mode();
+        if mode & 0o111 == 0 {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode | 0o755));
+        }
+    }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         Some(path)

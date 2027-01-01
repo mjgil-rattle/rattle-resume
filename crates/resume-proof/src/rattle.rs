@@ -657,6 +657,13 @@ impl RattleChecker {
             let _ = fs::remove_file(&binary);
             return Err(error).context("write checker snapshot");
         }
+        // The create mode is subject to the process umask; set the owner
+        // execute bit explicitly so the snapshot always runs.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&binary, fs::Permissions::from_mode(0o700));
+        }
         let mut command = rattle_command(&binary)?;
         let child = command
             .arg(&input)
