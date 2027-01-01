@@ -781,3 +781,35 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
 - Tests: `crates/resume-cli/tests/features.rs` (5 tests).
 - `cargo test --release --locked` → all suites green (incl. the 5 new feature
   tests and the 3 rr2 tests).
+
+## ROADMAP item 4 — JSON Resume import/export adapter
+
+- `rattle-resume import-jsonresume --input RESUME.json --out DOC.json
+  [--profile PROFILE.json] [--theme NAME] [--warnings WARNINGS.json]`
+  (`crates/resume-cli/src/jsonresume/mod.rs`): maps the JSON Resume v1.0.0
+  schema onto the canonical document model — `basics` becomes the three
+  header cells (profiles + url / name, label, email / phone, location) or a
+  leading `Contact` section when the header cannot be filled;
+  `basics.summary` → Summary; `work`, `volunteer`, `education`, `awards`,
+  `certificates`, `publications`, `skills`, `languages`, `interests`,
+  `references` and `projects` → sections with rows (title | dates written
+  `start – end`, `Present` for an empty `endDate`), compact lines, bullets
+  (`highlights`) and paragraphs (`summary`). Characters outside the document
+  character policy are replaced and reported; unmapped fields (`meta`,
+  `basics.image`, unknown keys) are reported in the JSON warning list; the
+  source file is never modified. The imported document validates through the
+  same `Document::validate` and exports with the ordinary pipeline
+  (`export-pdf` verified).
+- `rattle-resume export-jsonresume --input DOC.json --out RESUME.json`
+  (`crates/resume-cli/src/jsonresume/export.rs`): inverse best-effort mapping —
+  `basics` from the header; sections whose heading names a JSON Resume array
+  (work, education, skills, projects, languages, interests, awards,
+  publications, certificates, references, volunteer) are mapped back by
+  grouping blocks at rows whose right field carries a year; the whole block
+  list, layout, decorations and profile are kept in `x_rattle_resume` so the
+  round trip is lossless. Export is byte-deterministic.
+- Tests: `crates/resume-cli/tests/jsonresume.rs` (5 tests: import mapping,
+  character replacement warnings, Contact fallback, export + determinism,
+  empty input rejected).
+- `cargo test --release --locked` → all suites green (incl. the 5 JSON Resume
+  tests); `cargo build --release --locked` warning-free.

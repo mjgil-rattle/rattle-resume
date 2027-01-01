@@ -32,11 +32,11 @@ pub fn reading_lines(doc: &Document, p: &Profile, plan: &Plan) -> Vec<String> {
                 }
             }
         }
-        for (spec, b) in doc
+        for (spec, _b) in doc
             .blocks
             .iter()
             .zip(&plan.blocks)
-            .filter(|(_, b)| b.page == page || b.repeat_pages.contains(&page))
+            .filter(|(_, placed)| placed.page == page || placed.repeat_pages.contains(&page))
         {
             if !spec.label.is_empty() {
                 out.push(text(&spec.label));
@@ -96,21 +96,6 @@ pub fn looks_like_phone(text: &str) -> bool {
         && text
             .chars()
             .all(|c| c.is_ascii_digit() || " -()+.ext".contains(c))
-}
-
-/// `true` when the text contains a web link.
-pub fn looks_like_url(text: &str) -> bool {
-    let t = text.trim();
-    t.starts_with("http://")
-        || t.starts_with("https://")
-        || t.starts_with("www.")
-        || t.contains(".com")
-        || t.contains(".dev")
-        || t.contains(".io")
-        || t.contains(".org")
-        || t.contains(".net")
-        || t.starts_with("github.com/")
-        || t.starts_with("linkedin.com/")
 }
 
 /// Headings of the plan: every `Section` block, in reading order.

@@ -22,9 +22,11 @@ ordinary users.
 
 ## Critical features to add
 
-> Status (2026-12-31): items 1–3 are implemented in the CLI — `export-docx`,
-> `ats` and the `--yaml`/`.yaml` authoring front end (see `docs/evidence.md`).
-> Items 4–10 remain open.
+> Status (2026-12-31): items 1–4 are implemented in the CLI — `export-docx`,
+> `ats`, the `--yaml`/`.yaml` authoring front end and the JSON Resume adapter
+> (`import-jsonresume` / `export-jsonresume`); item 5 is the nine theme
+> presets completed with the typst-parity work (see `docs/evidence.md`).
+> Items 6–10 remain open.
 
 1. **DOCX / Word export.** Word is still requested by recruiters, universities,
    and applicant-tracking portals. Competitors with DOCX output include

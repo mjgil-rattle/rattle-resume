@@ -56,6 +56,22 @@ included.
   and glyph-origin geometry checks of the emitted PDF operators.
 - Examples: a one-page résumé and a multi-page CV, each with source JSON and a
   rendered PDF.
+- **DOCX export** (`export-docx`): a deterministic WordprocessingML package
+  written in source order (stored ZIP entries, fixed timestamps, section
+  headings, bullets, hyperlink relations, profile sizes and margins). No line
+  geometry and no proof gate — the reduced guarantees are documented in the
+  module header; the same input exports byte-identical DOCX.
+- **ATS readability report** (`ats`): a structured JSON report of the declared
+  reading order, word count, section headings, contact detection (email/phone),
+  link targets and warnings; with `--pdf` it also checks the Poppler extraction
+  against the declared order and lists embedded fonts and link annotations.
+- **YAML authoring front end**: `.yaml`/`.yml` input is parsed into the
+  canonical JSON model and validated by the same schema
+  (`export`/`export-pdf`/`export-rattle`/`export-docx`/`ats` accept both).
+- **JSON Resume adapter** (`import-jsonresume` / `export-jsonresume`): map a
+  JSON Resume v1.0.0 file onto the document model (with warnings for fields
+  that have no place in the model) and back; the full block list is kept in
+  `x_rattle_resume` so the round trip is lossless.
 
 ## Repository layout
 
@@ -115,6 +131,18 @@ cargo build --release --locked
 # Independently reopen and replay every artifact in the bundle
 ./target/release/rattle-resume verify bundle-resume \
   --rattle-checker prebuilt/resume_rattle_check-linux-x86_64
+
+# Word export, ATS report, and a YAML or JSON Resume source
+./target/release/rattle-resume export-docx \
+  --input examples/resume.json --out resume.docx
+./target/release/rattle-resume ats --input examples/resume.json --pdf resume.pdf
+./target/release/rattle-resume export-pdf \
+  --input examples/resume.yaml --out resume.pdf
+./target/release/rattle-resume import-jsonresume \
+  --input resume.jsonresume.json --out examples/resume.json \
+  --warnings warnings.json
+./target/release/rattle-resume export-jsonresume \
+  --input examples/resume.json --out resume.jsonresume.json
 ```
 
 `RATTLE_CHECKER=/path/to/resume_rattle_check` may be set instead of passing

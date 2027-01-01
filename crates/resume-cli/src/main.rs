@@ -1,5 +1,6 @@
 mod ats;
 mod audit;
+mod jsonresume;
 mod bundle;
 mod certificates;
 mod docx;
@@ -435,6 +436,60 @@ fn export_docx(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn import_jsonresume(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let warnings_path = options.remove("--warnings").map(PathBuf::from);
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let profile = options.remove("--profile");
+    ensure!(options.is_empty(), "unknown import-jsonresume options");
+    let bytes = std::fs::read(&input).with_context(|| format!("read {}", input.display()))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).with_context(|| format!("parse {}", input.display()))?;
+    let (mut doc, warnings) = jsonresume::import(&value)?;
+    if let Some(path) = profile {
+        doc.profile = Some(bundle::read_json(Path::new(&path))?);
+    }
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
+    doc.validate()?;
+    let mut text = serde_json::to_string_pretty(&doc)?;
+    text.push('\n');
+    std::fs::write(&out, &text)?;
+    println!("Imported document: {}", out.display());
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
+    match warnings_path {
+        Some(path) => {
+            let mut json = serde_json::to_string_pretty(&serde_json::json!({ "warnings": warnings }))?;
+            json.push('\n');
+            std::fs::write(&path, json)?;
+            println!("Warnings: {}", path.display());
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+fn export_jsonresume(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    ensure!(options.is_empty(), "unknown export-jsonresume options");
+    let doc: Document = bundle::read_json(&input)?;
+    doc.validate()?;
+    let value = jsonresume::export(&doc);
+    let mut text = serde_json::to_string_pretty(&value)?;
+    text.push('\n');
+    std::fs::write(&out, &text)?;
+    println!("Exported JSON Resume: {}", out.display());
+    Ok(())
+}
+
 fn themes_cmd(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
@@ -468,6 +523,8 @@ fn main() {
         Some("audit-pdf") => audit_pdf(&args[1..]),
         Some("ats") => ats_cmd(&args[1..]),
         Some("export-docx") => export_docx(&args[1..]),
+        Some("import-jsonresume") => import_jsonresume(&args[1..]),
+        Some("export-jsonresume") => export_jsonresume(&args[1..]),
         Some("themes") => themes_cmd(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
@@ -487,6 +544,8 @@ fn main() {
                  rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
                  rattle-resume ats --input DOC.json [--pdf FILE.pdf] [--profile PROFILE.json] [--theme NAME] [--out REPORT.json]\n\
                  rattle-resume export-docx --input DOC.json --out FILE.docx [--profile PROFILE.json] [--theme NAME]\n\
+                 rattle-resume import-jsonresume --input RESUME.json --out DOC.json [--profile PROFILE.json] [--theme NAME] [--warnings WARNINGS.json]\n\
+                 rattle-resume export-jsonresume --input DOC.json --out RESUME.json\n\
                  rattle-resume themes [--themes-dir DIR]\n\
                  export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
                  rattle-resume profile\n\n\
