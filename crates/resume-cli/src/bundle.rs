@@ -34,9 +34,7 @@ pub fn write_json<T: Serialize>(dir: &Path, name: &str, value: &T) -> Result<Str
     Ok(digest(&bytes))
 }
 
-pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    let text = String::from_utf8_lossy(&bytes);
+fn check_confidential(text: &str) -> Result<()> {
     let mut word = String::new();
     for c in text.chars() {
         if c.is_alphabetic() {
@@ -54,6 +52,31 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     }
     if word == "confidential" {
         anyhow::bail!("CONFIDENTIAL document detected: reading stopped");
+    }
+    Ok(())
+}
+
+/// `true` for the YAML authoring front-end file extensions (`.yaml`, `.yml`).
+pub fn is_yaml(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("yaml") | Some("yml")
+    )
+}
+
+/// Read a document or profile from JSON, or from the YAML authoring front end
+/// (`.yaml`/`.yml`): YAML is parsed and converted to the canonical JSON model,
+/// which is then schema-validated exactly like JSON input (same `deny_unknown_fields`
+/// structs and `validate()`).
+pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    check_confidential(&text)?;
+    if is_yaml(path) {
+        let value: serde_json::Value = serde_yaml::from_slice(&bytes)
+            .with_context(|| format!("parse YAML {}", path.display()))?;
+        return Ok(serde_json::from_value(value)
+            .with_context(|| format!("validate YAML {}", path.display()))?);
     }
     Ok(serde_json::from_slice(&bytes).with_context(|| format!("parse {}", path.display()))?)
 }

@@ -755,3 +755,29 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   `rr2_rejects_a_block_moved_out_of_its_column_frame`).
 - `cargo test --release --locked` → all suites green (incl. the 3 new rr2
   tests).
+
+## ROADMAP features — DOCX export, ATS report, YAML front end
+
+- `rattle-resume export-docx --input DOC.json --out FILE.docx [--theme NAME]`
+  (`crates/resume-cli/src/docx.rs`): deterministic WordprocessingML package —
+  stored ZIP entries, fixed timestamps, `word/document.xml` from the source
+  order (header cells, sections as Heading 1, bullets, rows with a right tab
+  stop, hyperlink relations), `word/styles.xml` from the profile sizes and the
+  page margins from the profile. No line/page geometry and no proof gate
+  (reduced guarantees documented in the module header). The same input exports
+  byte-identical DOCX.
+- `rattle-resume ats --input DOC.json [--pdf FILE.pdf] [--out REPORT.json]`
+  (`crates/resume-cli/src/ats.rs`): structured JSON report — declared reading
+  order, word count, section headings, contact detection (email/phone), link
+  targets, warnings; with `--pdf` it checks the Poppler extraction against the
+  declared order, lists the embedded fonts (`audit_embedded_fonts` in
+  `crates/resume-pdf/src/stream.rs`), link annotations and checked cluster
+  origins.
+- YAML authoring front end: `bundle::read_json` parses `.yaml`/`.yml` with
+  `serde_yaml` into the canonical JSON value and validates it through the
+  same `deny_unknown_fields` structs; `export`/`export-pdf`/`export-rattle`/
+  `export-docx`/`ats` accept YAML and JSON interchangeably (same accepted
+  plan → same PDF bytes).
+- Tests: `crates/resume-cli/tests/features.rs` (5 tests).
+- `cargo test --release --locked` → all suites green (incl. the 5 new feature
+  tests and the 3 rr2 tests).

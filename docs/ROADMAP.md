@@ -22,6 +22,10 @@ ordinary users.
 
 ## Critical features to add
 
+> Status (2026-12-31): items 1–3 are implemented in the CLI — `export-docx`,
+> `ats` and the `--yaml`/`.yaml` authoring front end (see `docs/evidence.md`).
+> Items 4–10 remain open.
+
 1. **DOCX / Word export.** Word is still requested by recruiters, universities,
    and applicant-tracking portals. Competitors with DOCX output include
    YAMLResume, Reactive Resume, JadeAI, resume-ai (Pandoc), and HackMyResume.

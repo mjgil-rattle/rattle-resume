@@ -13,6 +13,7 @@ resume-fonts = { path = "../resume-fonts" }
 resume-layout = { path = "../resume-layout" }
 resume-proof = { path = "../resume-proof" }
 resume-pdf = { path = "../resume-pdf" }
+serde_yaml = "0.9.34"
 
 [[bin]]
 name = "rattle-resume"

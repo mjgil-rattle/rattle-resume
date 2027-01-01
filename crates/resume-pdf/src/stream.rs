@@ -359,6 +359,61 @@ fn audit_structure(pdf: &Document, plan: &Plan) -> Result<()> {
     Ok(())
 }
 
+/// Embedded font summary for the ATS report: one entry per font resource in
+/// the PDF (deduplicated), with its PostScript name, embedding flag and
+/// Unicode-map flag.
+pub fn audit_embedded_fonts(bytes: &[u8]) -> Result<Vec<serde_json::Value>> {
+    let pdf = Document::load_mem(bytes)?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = vec![];
+    for (_page, page_id) in pdf.get_pages() {
+        let page_dict = pdf.get_dictionary(page_id)?;
+        let Ok(resources) = page_dict.get_deref(b"Resources", &pdf) else {
+            continue;
+        };
+        let resources = resources.as_dict()?;
+        let Ok(fonts) = resources.get_deref(b"Font", &pdf) else {
+            continue;
+        };
+        for (_name, font) in fonts.as_dict()? {
+            let font_dict = pdf.dereference(font)?.1.as_dict()?;
+            let base = font_dict
+                .get(b"BaseFont")
+                .ok()
+                .and_then(|v| v.as_name().ok())
+                .map(|name| String::from_utf8_lossy(name).to_string())
+                .unwrap_or_default();
+            if !seen.insert(base.clone()) {
+                continue;
+            }
+            let descriptor = if let Ok(descriptor) = font_dict.get_deref(b"FontDescriptor", &pdf) {
+                descriptor.as_dict()?
+            } else if let Ok(descendants) = font_dict.get_deref(b"DescendantFonts", &pdf) {
+                let [descendant] = descendants.as_array()?.as_slice() else {
+                    bail!("expected one PDF descendant font");
+                };
+                pdf.dereference(descendant)?
+                    .1
+                    .as_dict()?
+                    .get_deref(b"FontDescriptor", &pdf)?
+                    .as_dict()?
+            } else {
+                bail!("PDF font lacks a descriptor")
+            };
+            let embedded = [b"FontFile".as_slice(), b"FontFile2", b"FontFile3"]
+                .iter()
+                .any(|key| descriptor.get(key).is_ok());
+            out.push(serde_json::json!({
+                "base_font": base,
+                "embedded": embedded,
+                "unicode_map": font_dict.get(b"ToUnicode").is_ok(),
+            }));
+        }
+    }
+    out.sort_by(|a, b| a["base_font"].as_str().cmp(&b["base_font"].as_str()));
+    Ok(out)
+}
+
 /// Check structure tags, embedded/Unicode fonts, cluster origins, and links in
 /// a single PDF parse.
 pub fn audit_pdf_bytes(bytes: &[u8], plan: &Plan) -> Result<(usize, usize)> {

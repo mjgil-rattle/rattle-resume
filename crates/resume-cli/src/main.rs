@@ -1,6 +1,8 @@
+mod ats;
 mod audit;
 mod bundle;
 mod certificates;
+mod docx;
 mod themes;
 use anyhow::{ensure, Context, Result};
 use resume_fonts::FontBook;
@@ -374,6 +376,65 @@ fn audit_pdf(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn ats_cmd(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let pdf = options.remove("--pdf").map(PathBuf::from);
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let out = options.remove("--out").map(PathBuf::from);
+    let mut doc: Document = bundle::read_json(&input)?;
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    ensure!(options.is_empty(), "unknown ats options");
+    let book = FontBook::bundled()?;
+    let plan = resume_layout::layout(&doc, &p, &book)?;
+    let report = ats::report(&doc, &p, &plan, pdf.as_deref())?;
+    let text = serde_json::to_string_pretty(&report)?;
+    match out {
+        Some(path) => {
+            std::fs::write(&path, text + "\n")?;
+            println!("ATS report: {}", path.display());
+        }
+        None => println!("{text}"),
+    }
+    Ok(())
+}
+
+fn export_docx(args: &[String]) -> Result<()> {
+    let mut options = flags(args)?;
+    let input = PathBuf::from(options.remove("--input").context("--input is required")?);
+    let out = PathBuf::from(options.remove("--out").context("--out is required")?);
+    let theme = options.remove("--theme");
+    let theme_dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
+    let mut doc: Document = bundle::read_json(&input)?;
+    if let Some(name) = &theme {
+        doc = themes::apply_to(&doc, &theme_dir, name)?;
+    }
+    let mut p = match options.remove("--profile") {
+        Some(path) => bundle::read_json(Path::new(&path))?,
+        None => doc.profile.clone().unwrap_or_default(),
+    };
+    if let Some(max) = options.remove("--max-pages") {
+        p.max_pages = max.parse()?;
+    }
+    ensure!(options.is_empty(), "unknown export-docx options");
+    doc.validate()?;
+    p.validate()?;
+    let bytes = docx::emit(&doc, &p)?;
+    std::fs::write(&out, &bytes)?;
+    println!("Exported DOCX ({} bytes): {}", bytes.len(), out.display());
+    Ok(())
+}
+
 fn themes_cmd(args: &[String]) -> Result<()> {
     let mut options = flags(args)?;
     let dir = themes::theme_dir(options.remove("--themes-dir").map(PathBuf::from));
@@ -405,6 +466,8 @@ fn main() {
         Some("verify") if args.len() >= 2 => verify(&args[1..]),
         Some("check") => check(&args[1..]),
         Some("audit-pdf") => audit_pdf(&args[1..]),
+        Some("ats") => ats_cmd(&args[1..]),
+        Some("export-docx") => export_docx(&args[1..]),
         Some("themes") => themes_cmd(&args[1..]),
         Some("profile") if args.len() == 1 => {
             println!(
@@ -422,6 +485,8 @@ fn main() {
                  rattle-resume verify BUNDLE --rattle-checker PATH\n\
                  rattle-resume check --input FILE.rr1 --rattle-checker PATH\n\
                  rattle-resume audit-pdf --input DOC.json --pdf FILE.pdf [--profile PROFILE.json] [--max-pages N]\n\
+                 rattle-resume ats --input DOC.json [--pdf FILE.pdf] [--profile PROFILE.json] [--theme NAME] [--out REPORT.json]\n\
+                 rattle-resume export-docx --input DOC.json --out FILE.docx [--profile PROFILE.json] [--theme NAME]\n\
                  rattle-resume themes [--themes-dir DIR]\n\
                  export/export-pdf/export-rattle accept --theme NAME [--themes-dir DIR]\n\
                  rattle-resume profile\n\n\

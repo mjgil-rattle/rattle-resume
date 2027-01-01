@@ -12,7 +12,7 @@ flate2.workspace = true
 resume-model = { path = "../resume-model" }
 resume-fonts = { path = "../resume-fonts" }
 resume-proof = { path = "../resume-proof" }
+serde_json.workspace = true
 
 [dev-dependencies]
 resume-layout = { path = "../resume-layout" }
-serde_json.workspace = true
