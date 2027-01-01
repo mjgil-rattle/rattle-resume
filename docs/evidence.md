@@ -824,7 +824,7 @@ the same contracts, unproved until the deferred `cargo rattle prove`).
   `dist/SHA256SUMS`; the target comes from `rustc -vV` (override `TARGET`).
   Ran on this host: `dist/rattle-resume-0.1.0-aarch64-unknown-linux-gnu.tar.gz`,
   SHA-256 `11b76349…a671a` (dist/ is git-ignored).
-- `.github/workflows/release.yml`: on `v*` tags — build, test, `scripts/demo.sh`
+- `ci/release.yml` (install as `.github/workflows/release.yml`): on `v*` tags — build, test, `scripts/demo.sh`
   with the prebuilt checker, `scripts/package.sh`, and `gh release create/upload`
   of the tarball and `SHA256SUMS`.
 - `Dockerfile`: rust 1.94.1 build stage → debian bookworm-slim runtime with

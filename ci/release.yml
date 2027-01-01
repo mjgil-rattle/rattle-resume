@@ -1,3 +1,6 @@
+# Release workflow fragment. Copy to .github/workflows/release.yml to enable:
+# the branch-pushing token has no `workflow` scope, so workflow files cannot be
+# added by an OAuth App push.
 name: release
 
 # Tagged releases (v*): build, test, package and attach the checksummed
