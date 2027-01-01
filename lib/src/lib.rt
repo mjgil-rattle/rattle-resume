@@ -213,6 +213,32 @@ pub struct HeaderLine {
     pub rules: Vec<Box>,
 }
 
+/// One page of the RR2 region record: the bounds of its placed blocks and
+/// the page box.
+#[derive(Drop, Clone, Copy)]
+pub struct PageRegion {
+    pub bounds: Rect,
+    pub page: Rect,
+}
+
+/// One block's placement in the RR2 region record: its column index
+/// (`BAND_COLUMN = 4294967294` for a fixed bleed band), its column frame and its leaf frame.
+#[derive(Drop, Clone, Copy)]
+pub struct BlockRegion {
+    pub column: u32,
+    pub column_frame: Rect,
+    pub leaf: Rect,
+}
+
+/// An axis-aligned rectangle in the region record (inclusive bounds).
+#[derive(Drop, Clone, Copy)]
+pub struct Rect {
+    pub left: i64,
+    pub top: i64,
+    pub right: i64,
+    pub bottom: i64,
+}
+
 /// The whole document as the checker sees it, mirroring
 /// `ResumeVerify.Model.Input`.
 #[derive(Drop, Clone)]
@@ -223,6 +249,14 @@ pub struct Input {
     pub blocks: Vec<Block>,
     pub header_specs: Vec<HeaderSpec>,
     pub header: Vec<HeaderLine>,
+    /// RR2 region record (empty for an `RR1` input: the legacy single-column
+    /// path).
+    pub page_regions: Vec<PageRegion>,
+    pub block_regions: Vec<BlockRegion>,
+    /// `RR2` flow flag: 1 = flowing columns, 0 = synchronized/bands.
+    pub flow_flowing: bool,
+    /// `RR2` fixed bleed band height above the flow (0 when there is none).
+    pub band_height: i64,
 }
 
 /// An axis-aligned rectangle: `right` and `bottom` are exclusive edges.
@@ -270,6 +304,22 @@ pub struct Line {
     pub origin: i64,
     pub baseline: i64,
     pub runs: Vec<Run>,
+}
+
+/// Inclusion of two `Rect` frames: `inner` inside `outer`.
+pub fn rect_inside(outer: &Rect, inner: &Rect) -> bool
+{
+    outer.left <= inner.left
+        && outer.top <= inner.top
+        && inner.right <= outer.right
+        && inner.bottom <= outer.bottom
+}
+
+/// `left <= right && top <= bottom` for a `Rect`.
+pub fn rect_well_formed(r: &Rect) -> bool
+        ensures { result ≡ true → specs.rectWellFormed r.now }
+{
+    r.left <= r.right && r.top <= r.bottom
 }
 
 /// `inside outer inner`: `inner` lies within `outer` and is a well-formed box.
@@ -932,10 +982,12 @@ pub fn block_size(p: &Profile, b: &Block) -> i64
     }
 }
 
-pub fn text_origin(p: &Profile, b: &Block) -> i128
-        ensures { result ≡ specs.textOrigin p.now b.now }
+/// Text origin of a block measured from the left edge of its frame.
+/// `edge` is `p.margin` on the single-column path and the leaf frame's left
+/// edge (`leaf.left`) on the region-tree path.
+pub fn text_origin_in(edge: i64, p: &Profile, b: &Block) -> i128
 {
-    (p.margin as i128)
+    (edge as i128)
         + if b.spec.kind == 0 {
             (p.left_inset as i128) + 2
         } else {
@@ -948,17 +1000,30 @@ pub fn text_origin(p: &Profile, b: &Block) -> i128
         }
 }
 
-pub fn body_origin(p: &Profile, b: &Block) -> i128
-        requires { specs.RunsOk b.now.label_runs }
-        ensures { result ≡ specs.bodyOrigin p.now b.now }
+pub fn text_origin(p: &Profile, b: &Block) -> i128
+        ensures { result ≡ specs.textOrigin p.now b.now }
 {
-    text_origin(p, b)
+    text_origin_in(p.margin, p, b)
+}
+
+#[allow(unused)]
+pub fn body_origin_in(edge: i64, p: &Profile, b: &Block) -> i128
+        requires { specs.RunsOk b.now.label_runs }
+{
+    text_origin_in(edge, p, b)
         + advance(&b.label_runs)
         + if b.label_runs.is_empty() {
             0
         } else {
             p.label_gap as i128
         }
+}
+
+pub fn body_origin(p: &Profile, b: &Block) -> i128
+        requires { specs.RunsOk b.now.label_runs }
+        ensures { result ≡ specs.bodyOrigin p.now b.now }
+{
+    body_origin_in(p.margin, p, b)
 }
 
 pub fn first_baseline(p: &Profile, b: &Block) -> i128
@@ -1103,14 +1168,13 @@ pub fn runs_marker_clear(marker_right: i128, rs: &[Run]) -> bool
     true
 }
 
-pub fn block_markers_clear(p: &Profile, b: &Block) -> bool
+pub fn block_markers_clear_in(edge: i64, p: &Profile, b: &Block) -> bool
         requires { specs.BlockOk b.now }
-        ensures { result ≡ true → specs.blockMarkersClear p.now b.now }
 {
     if b.spec.kind != 4 {
         return true;
     }
-    let mr = (p.margin as i128) + (p.indent as i128) + (p.marker_width as i128);
+    let mr = (edge as i128) + (p.indent as i128) + (p.marker_width as i128);
     if !runs_marker_clear(mr, &b.label_runs) {
         return false;
     }
@@ -1124,6 +1188,13 @@ pub fn block_markers_clear(p: &Profile, b: &Block) -> bool
         i += 1;
     }
     true
+}
+
+pub fn block_markers_clear(p: &Profile, b: &Block) -> bool
+        requires { specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockMarkersClear p.now b.now }
+{
+    block_markers_clear_in(p.margin, p, b)
 }
 
 pub fn boxes_inside(region: &Box, bs: &[Box]) -> bool
@@ -1184,11 +1255,10 @@ pub fn block_geometry_valid(p: &Profile, has_header: bool, b: &Block) -> bool
         && b.spec.max_lines <= 8
 }
 
-pub fn block_lines_policy(p: &Profile, b: &Block) -> bool
+pub fn block_lines_policy_in(edge: i64, p: &Profile, b: &Block) -> bool
         requires { (specs.profileValid p.now ≡ true) × specs.BlockOk b.now × (length b.now.lines ≤ 8) }
-        ensures { result ≡ true → specs.blockLinesPolicy p.now b.now }
 {
-    let origin = body_origin(p, b);
+    let origin = body_origin_in(edge, p, b);
     let base0 = first_baseline(p, b);
     let bsize = block_size(p, b);
     let mut i = 0;
@@ -1208,13 +1278,19 @@ pub fn block_lines_policy(p: &Profile, b: &Block) -> bool
     true
 }
 
-pub fn block_label_right_valid(p: &Profile, b: &Block) -> bool
+pub fn block_lines_policy(p: &Profile, b: &Block) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.BlockOk b.now × (length b.now.lines ≤ 8) }
+        ensures { result ≡ true → specs.blockLinesPolicy p.now b.now }
+{
+    block_lines_policy_in(p.margin, p, b)
+}
+
+pub fn block_label_right_valid_in(edge: i64, p: &Profile, b: &Block) -> bool
         requires { specs.BlockOk b.now }
-        ensures { result ≡ true → specs.blockLabelRightValid p.now b.now }
 {
     let base0 = first_baseline(p, b);
     let bsize = block_size(p, b);
-    let head_ok = b.label_runs.is_empty() || (b.label_runs[0].x as i128) == text_origin(p, b);
+    let head_ok = b.label_runs.is_empty() || (b.label_runs[0].x as i128) == text_origin_in(edge, p, b);
     runs_valid(&b.region, &b.label_runs)
         && linked_runs(&b.label_runs)
         && all_runs_size_and_y(&b.label_runs, base0, bsize)
@@ -1222,6 +1298,13 @@ pub fn block_label_right_valid(p: &Profile, b: &Block) -> bool
         && runs_valid(&b.region, &b.right)
         && linked_runs(&b.right)
         && all_runs_size_and_y(&b.right, base0, bsize)
+}
+
+pub fn block_label_right_valid(p: &Profile, b: &Block) -> bool
+        requires { specs.BlockOk b.now }
+        ensures { result ≡ true → specs.blockLabelRightValid p.now b.now }
+{
+    block_label_right_valid_in(p.margin, p, b)
 }
 
 pub fn block_kind_rules(b: &Block) -> bool
@@ -1262,13 +1345,17 @@ pub fn block_row_gap_valid(p: &Profile, b: &Block) -> bool
     true
 }
 
-pub fn block_boxes_valid(p: &Profile, b: &Block) -> bool
+/// Runtime check for `specs.blockBoxesValid`: markers and section rules are
+/// the expected boxes and stay inside the block region. `outline` is the
+/// horizontal frame the section rule spans: the profile's text column
+/// (`margin..width-margin`) for the single-column path, or the leaf frame
+/// for a region-tree block.
+pub fn block_boxes_valid_in(p: &Profile, b: &Block, outline: &Frame) -> bool
         requires { (specs.profileValid p.now ≡ true) × (length b.now.lines ≤ 8) }
-        ensures { result ≡ true → specs.blockBoxesValid p.now b.now }
 {
     let base0 = first_baseline(p, b);
     let bsize = block_size(p, b);
-    let mx = (p.margin as i128) + (p.indent as i128);
+    let mx = (outline.left as i128) + (p.indent as i128);
     let mid = base0 - (bsize as i128) / 3;
     let mhalf = (p.marker_width as i128) / 2;
     let markers_ok = if b.spec.kind == 4 {
@@ -1280,9 +1367,9 @@ pub fn block_boxes_valid(p: &Profile, b: &Block) -> bool
     let rules_ok = if b.spec.kind == 0 {
         singleton_box_eq(
             &b.rules,
-            (p.margin as i128) + (p.left_inset as i128),
+            (outline.left as i128) + (p.left_inset as i128),
             ry,
-            (p.width as i128) - (p.margin as i128) - (p.right_inset as i128),
+            (outline.right as i128) - (p.right_inset as i128),
             ry + (p.rule_thickness as i128),
         )
     } else {
@@ -1293,6 +1380,21 @@ pub fn block_boxes_valid(p: &Profile, b: &Block) -> bool
         && boxes_inside(&b.region, &b.markers)
         && boxes_inside(&b.region, &b.rules)
         && (b.region.bottom as i128) == expected_bottom(p, b)
+}
+
+/// One placement's horizontal frame for `block_boxes_valid_in` / rule spans.
+#[derive(Drop, Clone, Copy)]
+pub struct Frame {
+    pub left: i64,
+    pub right: i64,
+}
+
+pub fn block_boxes_valid(p: &Profile, b: &Block) -> bool
+        requires { (specs.profileValid p.now ≡ true) × (length b.now.lines ≤ 8) }
+        ensures { result ≡ true → specs.blockBoxesValid p.now b.now }
+{
+    let outline = Frame { left: p.margin, right: p.width - p.margin };
+    block_boxes_valid_in(p, b, &outline)
 }
 
 pub fn block_valid(p: &Profile, has_header: bool, pages: u32, b: &Block) -> bool
@@ -1325,6 +1427,77 @@ pub fn header_valid_part1(p: &Profile, pages: u32, hspecs: &[HeaderSpec], h: &He
     }
     let s = &hspecs[idx];
     s.cell == h.cell && s.line == h.line && sources_eq(&s.source, &sources(&h.runs))
+}
+
+/// Header validity with the fixed bleed band height `band`: the layout places
+/// the header below the band (`band + vertical_margin`), so the region and
+/// baseline are shifted by `band` (0 on the single-column path).
+pub fn header_valid_in(band: i64, p: &Profile, pages: u32, hspecs: &[HeaderSpec], h: &HeaderLine) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.HeaderLineOk h.now }
+{
+    if !header_valid_part1(p, pages, hspecs, h) {
+        return false;
+    }
+    let left = (p.margin as i128) + (p.left_inset as i128);
+    let right = (p.width as i128) - (p.margin as i128) - (p.right_inset as i128);
+    let w = right - left;
+    let lo = if h.cell == 0 {
+        left
+    } else if h.cell == 1 {
+        left + (w * 23) / 100
+    } else {
+        left + (w * 77) / 100
+    };
+    let hi = if h.cell == 0 {
+        left + (w * 23) / 100
+    } else if h.cell == 1 {
+        left + (w * 77) / 100
+    } else {
+        right
+    };
+    let top = (band as i128) + (p.vertical_margin as i128);
+    let region_ok = box_eq_i128(&h.region, lo, top, hi, top + (p.header_height as i128));
+    let rules_ok = if h.cell == 0 && h.line == 0 {
+        match p.header_rule {
+            None => h.rules.is_empty(),
+            Some(y) => {
+                let half = (p.header_rule_thickness as i128) / 2;
+                let y0 = (band as i128) + (y as i128) - half;
+                singleton_box_eq(&h.rules, left, y0, right, y0 + (p.header_rule_thickness as i128))
+            }
+        }
+    } else {
+        h.rules.is_empty()
+    };
+    let hbox = Box {
+        left: p.margin,
+        top: band + p.vertical_margin,
+        right: p.width - p.margin,
+        bottom: band + p.vertical_margin + p.header_height,
+    };
+    let size = if h.cell == 1 && h.line == 0 {
+        p.heading_size + 16384
+    } else {
+        p.body_size
+    };
+    let y = (band as i128)
+        + (p.header_baseline as i128)
+        + (h.line as i128) * (p.header_leading as i128);
+    let adv = advance(&h.runs);
+    let want_x = if h.cell == 0 {
+        (h.region.left as i128) + 2
+    } else if h.cell == 1 {
+        ((h.region.left as i128) + (h.region.right as i128) - adv) / 2
+    } else {
+        (h.region.right as i128) - adv - 2
+    };
+    runs_valid(&h.region, &h.runs)
+        && linked_runs(&h.runs)
+        && region_ok
+        && rules_ok
+        && boxes_inside(&hbox, &h.rules)
+        && all_runs_size_and_y(&h.runs, y, size)
+        && (h.runs[0].x as i128) == want_x
 }
 
 pub fn header_valid(p: &Profile, pages: u32, hspecs: &[HeaderSpec], h: &HeaderLine) -> bool
@@ -1646,6 +1819,23 @@ pub fn check_all_blocks(d: &Input) -> bool
     true
 }
 
+/// Region-aware header check: the header sits below the fixed bleed band,
+/// so its region and baseline are shifted by `d.band_height`.
+pub fn check_all_header_in(d: &Input) -> bool
+        requires { (specs.profileValid d.now.profile ≡ true) × specs.InputOk d.now }
+{
+    let mut i = 0;
+    while i < d.header.len() {
+        let h = &d.header[i];
+        prove! { specs.HeaderLineOk h.now };
+        if !header_valid_in(d.band_height, &d.profile, d.pages, &d.header_specs, h) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 pub fn check_all_header(d: &Input) -> bool
         requires { (specs.profileValid d.now.profile ≡ true) × specs.InputOk d.now }
         ensures { result ≡ true → specs.allHeaderValid d.now }
@@ -1820,10 +2010,209 @@ pub fn input_ok(d: &Input) -> bool
     blocks_ok(&d.blocks) && header_lines_ok(&d.header)
 }
 
+/// Runtime check for a `BlockRegion` record: both frames are well-formed.
+pub fn block_region_ok(r: &BlockRegion) -> bool
+        ensures { result ≡ true → specs.rectWellFormed r.now.leaf × specs.rectWellFormed r.now.column_frame }
+{
+    rect_well_formed(&r.leaf) && rect_well_formed(&r.column_frame)
+}
+
+/// `blockLeafValid`: the block region is horizontally inside its leaf frame,
+/// the leaf is inside its column frame, and the column frame sits in the
+/// profile's text column. A placement in a fixed bleed band (column index
+/// `u32::MAX`) is only checked for well-formed frames.
+pub fn block_leaf_valid(p: &Profile, b: &Block, r: &BlockRegion) -> bool
+        ensures { result ≡ true → (r.now.column ≡ (pos 4294967294)) ⊎ specs.blockLeafValid p.now b.now.region r.now.leaf r.now.column_frame }
+{
+    if !block_region_ok(r) {
+        return false;
+    }
+    if r.column == 4294967294 {
+        return true;
+    }
+    r.column_frame.left <= r.leaf.left
+        && r.leaf.right <= r.column_frame.right
+        && r.column_frame.left <= b.region.left
+        && b.region.right <= r.column_frame.right
+}
+
+/// `regionTreeValid` runtime check: the region record (when present) has one
+/// entry per block and per page, every block placement is leaf-valid, and
+/// sibling column frames are ordered without overlap.
+pub fn check_regions(d: &Input) -> bool
+        ensures { result ≡ true → specs.regionTreeValid d.now }
+{
+    if d.block_regions.is_empty() {
+        // RR1 input without a region record: the legacy single-column path.
+        return true;
+    }
+    if d.block_regions.len() != d.blocks.len() || d.page_regions.len() != d.pages as usize {
+        return false;
+    }
+    let mut i = 0;
+    while i < d.blocks.len() {
+        if !block_leaf_valid(&d.profile, &d.blocks[i], &d.block_regions[i]) {
+            return false;
+        }
+        if i + 1 < d.block_regions.len() {
+            let a = &d.block_regions[i];
+            let b = &d.block_regions[i + 1];
+            if a.column != 4294967294
+                && b.column != 4294967294
+                && a.column != b.column
+                && !(a.column_frame.left <= b.column_frame.left
+                    && a.column_frame.right <= b.column_frame.left)
+            {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Runtime check for `specs.blockGeometryValidIn`: the block region sits
+/// horizontally in its leaf frame (the region-aware replacement for the
+/// single-column `margin..width-margin` clause); everything else is the
+/// single-column geometry policy.
+pub fn block_geometry_valid_in(p: &Profile, has_header: bool, b: &Block, leaf: &Rect) -> bool
+        ensures { result ≡ true → specs.blockGeometryValidIn p.now has_header b.now leaf.now }
+{
+    // A block in a fixed bleed band (`leaf.bottom <= body_top`) sits above the
+    // flow: its top only has to be non-negative.
+    let in_band = (leaf.bottom as i128) <= body_top(p, has_header, b.page);
+    let top_ok = if in_band {
+        0 <= (b.region.top as i128)
+    } else {
+        body_top(p, has_header, b.page) <= (b.region.top as i128)
+    };
+    leaf.left <= b.region.left
+        && b.region.right <= leaf.right
+        && top_ok
+        && (b.region.bottom as i128) <= (p.height as i128) - (p.vertical_margin as i128)
+        && coverage(b)
+        && (b.spec.min_lines as usize) <= b.lines.len()
+        && b.lines.len() <= (b.spec.max_lines as usize)
+        && !b.lines.is_empty()
+        && b.spec.max_lines <= 8
+}
+
+/// Region-aware `blockValid`: `block_valid` with the horizontal geometry
+/// clause evaluated against the block's leaf frame.
+pub fn block_valid_in(p: &Profile, has_header: bool, pages: u32, b: &Block, leaf: &Rect) -> bool
+        requires { (specs.profileValid p.now ≡ true) × specs.BlockOk b.now }
+{
+    let outline = Frame { left: leaf.left, right: leaf.right };
+    block_header_valid(p, has_header, pages, b)
+        && block_geometry_valid_in(p, has_header, b, leaf)
+        && block_lines_policy_in(leaf.left, p, b)
+        && block_label_right_valid_in(leaf.left, p, b)
+        && block_kind_rules(b)
+        && block_row_gap_valid(p, b)
+        && block_markers_clear_in(leaf.left, p, b)
+        && block_boxes_valid_in(p, b, &outline)
+}
+
+/// Runtime check for `specs.blockPairsValidRegions`: consecutive blocks keep
+/// page order, the column index is non-decreasing within a page, blocks in the
+/// same column are vertically ordered, and `keep_next` stays on one page.
+pub fn block_pairs_valid_regions(bs: &[Block], regs: &[BlockRegion]) -> bool
+        ensures { result ≡ true → specs.blockPairsValidRegions bs.now regs.now }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        if i + 1 < bs.len() {
+            let a = &bs[i];
+            let b = &bs[i + 1];
+            if i + 1 < regs.len() {
+                let ra = &regs[i];
+                let rb = &regs[i + 1];
+                let same_page = a.page == b.page;
+                // A fixed bleed band is above the flow on the first page and
+                // does not take part in the column ordering.
+                let band = ra.column == 4294967294 || rb.column == 4294967294;
+                let ordered = band
+                    || (ra.column <= rb.column
+                        && (ra.column != rb.column || a.region.bottom <= b.region.top));
+                if !(a.page <= b.page
+                    && (b.page as u64) <= (a.page as u64) + 1
+                    && (!same_page || ordered)
+                    && (!a.spec.keep_next || same_page))
+                {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Region-aware outer check: `check_outer` with the pair ordering from the
+/// region record instead of the single-column `blockPairsValid`.
+pub fn check_outer_regions(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+        ensures { result ≡ true → specs.blockPairsValidRegions d.now.blocks d.now.block_regions }
+{
+    sequence_valid_part1(d)
+        && block_pairs_valid_regions(&d.blocks, &d.block_regions)
+        && header_pairs_valid(&d.profile, &d.header)
+        && header_keys_distinct(&d.header)
+        && header_specs_distinct(&d.header_specs)
+        && header_specs_valid(&d.header_specs)
+        && !d.expected[d.expected.len() - 1].keep_next
+        && (d.header.len() as u128)
+            == (d.header_specs.len() as u128)
+                * (if d.profile.repeat_header { d.pages as u128 } else { 1u128 })
+}
+
+/// Region-aware block check: every block is `block_valid_in` its leaf frame.
+pub fn check_all_blocks_regions(d: &Input) -> bool
+        requires { (specs.profileValid d.now.profile ≡ true) × specs.InputOk d.now }
+{
+    let has_header = !d.header_specs.is_empty();
+    let mut i = 0;
+    while i < d.blocks.len() {
+        let b = &d.blocks[i];
+        let r = &d.block_regions[i];
+        prove! { specs.BlockOk b.now };
+        if !block_valid_in(&d.profile, has_header, d.pages, b, &r.leaf) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Region-aware acceptance checker: profile, page budget, region-aware
+/// sequence, region-aware block validity and the region record itself.
+pub fn check_regions_all(d: &Input) -> bool
+        requires { specs.InputOk d.now }
+{
+    profile_valid(&d.profile)
+        && d.pages > 0
+        && d.pages <= d.profile.max_pages
+        && check_outer_regions(d)
+        && check_all_blocks_regions(d)
+        && check_all_header_in(d)
+        && check_regions(d)
+}
+
 /// Unconditional acceptance checker: validates `InputOk` before running
-/// `check`, matching Lean's unconditional `ResumeVerify.check_sound`.
+/// `check`, matching Lean's unconditional `ResumeVerify.check_sound`. An
+/// `RR2` input (region record present) runs the region-aware acceptance
+/// path (`check_regions_all`); an `RR1` input runs the single-column `check`.
 pub fn check_input(d: &Input) -> bool
         ensures { result ≡ true → specs.ValidLayout d.now }
+        ensures { result ≡ true → specs.regionTreeValid d.now }
 {
-    input_ok(d) && check(d)
+    if input_ok(d) {
+        if d.block_regions.is_empty() {
+            check(d)
+        } else {
+            check_regions_all(d)
+        }
+    } else {
+        false
+    }
 }

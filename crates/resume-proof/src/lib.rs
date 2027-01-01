@@ -2,7 +2,9 @@
 pub mod predicates;
 mod rattle;
 use anyhow::{ensure, Context, Result};
-pub use rattle::{encode_rattle, run_rattle_check, PendingCheck, RattleChecker};
+pub use rattle::{
+    encode_rattle, encode_rattle_regions, run_rattle_check, PendingCheck, RattleChecker,
+};
 use resume_fonts::FontBook;
 use resume_layout::slice_spans;
 use resume_model::*;

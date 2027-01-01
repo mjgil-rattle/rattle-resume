@@ -709,3 +709,49 @@ is **deferred**, and the automation target `rattle-typst-parity-2` was stopped.
   (obligations, certificates, bundle verification) is complete; acceptance
   gate is 4/9 themes passing (the 5 two-column themes fail only at the
   single-column proved Rattle checker).
+
+## RTP-06 / RTP-19 middleware slice — RR2 region record and region-aware checker
+
+The deferred Rattle-lane slice that can be done without a new proof: the
+region data in the `RR2` encoding, the region spec vocabulary in
+`lib/specs/Lib.antt`, and the region-aware checker in `lib/src/lib.rt` (with
+the same contracts, unproved until the deferred `cargo rattle prove`).
+
+- `crates/resume-proof/src/rattle.rs`: `encode_rattle_regions` writes `RR2`:
+  the unchanged `RR1` record followed by the region record — page count and
+  one `(bounds, page)` rect pair per page; block count and one
+  `(column, column_frame, leaf)` triple per block in document order
+  (`BAND_COLUMN = 4294967294` for a fixed bleed band); the flow flag; the
+  fixed bleed band height. `encode_rattle` still writes `RR1` unchanged (the
+  proved prebuilt checker reads it).
+- `bin/src/main.rt`: `parse_header_kind` accepts `RR1`/`RR2`;
+  `parse_page_regions`, `parse_block_regions` and the flow/band fields fill
+  the new `Input` fields (`page_regions`, `block_regions`, `flow_flowing`,
+  `band_height`).
+- `lib/src/lib.rt`: `Rect`, `PageRegion`, `BlockRegion`, `Frame` types;
+  `rect_well_formed`, `rect_inside`, `block_region_ok`, `block_leaf_valid`,
+  `check_regions`; the region-aware acceptance path `check_outer_regions`,
+  `check_all_blocks_regions`, `block_valid_in`, `block_geometry_valid_in`,
+  `block_lines_policy_in`, `block_label_right_valid_in`,
+  `block_markers_clear_in`, `block_boxes_valid_in`, `header_valid_in`,
+  `check_all_header_in`, `check_regions_all`. `check_input` runs the legacy
+  `check` for an `RR1` input (no region record) and `check_regions_all` for
+  an `RR2` input.
+- `lib/specs/Lib.antt`: `rectWellFormed`, `columnFramesOrdered`,
+  `allColumnsOrdered`, `blockLeafValid`, `allBlockLeafValid`,
+  `regionTreeValid`, `blockGeometryValidIn`, `blockPairsValidRegions`.
+- Proof state: `cargo rattle check` and `cargo rattle build` pass on the
+  changed sources (no `cargo rattle prove`; the prove is the deferred step of
+  RTP-06/19). `docs/proof-verdict/pending.json` records the shipped source
+  hashes and the `record.json` digest it supersedes; the
+  `proof_record_hashes_match_the_shipped_sources` test accepts a mismatch only
+  when pending.json pins the exact hashes and the record it supersedes.
+- Built unproved checker (`cargo rattle build` → `target/debug/resume_rattle_check`,
+  run through `qemu-x86_64-static`): accepts `RR1` for the four single-column
+  themes and `RR2` for all nine theme fixtures; a mutated plan whose block is
+  moved out of its column frame is rejected. Tests: `crates/resume-proof/tests/rr2.rs`
+  (`rr2_region_record_extends_the_unchanged_rr1_record`,
+  `rr2_regions_are_accepted_by_the_unproved_region_checker`,
+  `rr2_rejects_a_block_moved_out_of_its_column_frame`).
+- `cargo test --release --locked` → all suites green (incl. the 3 new rr2
+  tests).

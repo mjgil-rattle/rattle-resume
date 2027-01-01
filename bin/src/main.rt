@@ -6,8 +6,8 @@
 #![targets("x86_64-linux")]
 
 use resume_rattle::{
-    Block, Box, Glyph, HeaderLine, HeaderSpec, Input, Line, Profile, Run, SourceByte, Spec,
-    check_input,
+    Block, BlockRegion, Box, Glyph, HeaderLine, HeaderSpec, Input, Line, PageRegion, Profile, Rect,
+    Run, SourceByte, Spec, check_input,
 };
 
 #[derive(Drop)]
@@ -192,6 +192,56 @@ impl<'a> Cursor<'a> {
     fn parse_string(&mut self) -> Result<String, &'static str> {
         let bytes = self.parse_bytes()?;
         String::from_utf8(bytes).map_err(|_| "invalid UTF-8 string")
+    }
+
+    #[unconfined]
+    fn parse_header_kind(&mut self) -> Result<u32, &'static str> {
+        let line = self.read_line_bytes()?;
+        if line.len() == 3 && line[0] == b'R' && line[1] == b'R' && line[2] == b'1' {
+            Ok(1)
+        } else if line.len() == 3 && line[0] == b'R' && line[1] == b'R' && line[2] == b'2' {
+            Ok(2)
+        } else {
+            Err("invalid RR1 magic header")
+        }
+    }
+
+    #[unconfined]
+    fn parse_rect(&mut self) -> Result<Rect, &'static str> {
+        let left = self.parse_i64()?;
+        let top = self.parse_i64()?;
+        let right = self.parse_i64()?;
+        let bottom = self.parse_i64()?;
+        Ok(Rect { left, top, right, bottom })
+    }
+
+    #[unconfined]
+    fn parse_page_regions(&mut self) -> Result<Vec<PageRegion>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            let bounds = self.parse_rect()?;
+            let page = self.parse_rect()?;
+            out.push(PageRegion { bounds, page });
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    #[unconfined]
+    fn parse_block_regions(&mut self) -> Result<Vec<BlockRegion>, &'static str> {
+        let len = self.parse_usize()?;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < len {
+            let column = self.parse_u32()?;
+            let column_frame = self.parse_rect()?;
+            let leaf = self.parse_rect()?;
+            out.push(BlockRegion { column, column_frame, leaf });
+            i += 1;
+        }
+        Ok(out)
     }
 
     #[unconfined]
@@ -488,7 +538,7 @@ impl<'a> Cursor<'a> {
 
     #[unconfined]
     fn parse_input(&mut self) -> Result<Input, &'static str> {
-        self.expect_header()?;
+        let kind = self.parse_header_kind()?;
         let profile = self.parse_profile()?;
         let pages = self.parse_u32()?;
 
@@ -524,6 +574,19 @@ impl<'a> Cursor<'a> {
             m += 1;
         }
 
+        // `RR2` appends the region record: page regions, block placements and
+        // the flow flag. `RR1` inputs carry an empty record (legacy path).
+        let mut page_regions = Vec::new();
+        let mut block_regions = Vec::new();
+        let mut flow_flowing = false;
+        let mut band_height = 0;
+        if kind == 2 {
+            page_regions = self.parse_page_regions()?;
+            block_regions = self.parse_block_regions()?;
+            flow_flowing = self.parse_bool()?;
+            band_height = self.parse_i64()?;
+        }
+
         if self.pos != self.data.len() {
             return Err("trailing bytes after RR1 input");
         }
@@ -535,6 +598,10 @@ impl<'a> Cursor<'a> {
             blocks,
             header_specs,
             header,
+            page_regions,
+            block_regions,
+            flow_flowing,
+            band_height,
         })
     }
 }

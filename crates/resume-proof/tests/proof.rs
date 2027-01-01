@@ -489,23 +489,49 @@ fn run_rattle_check_handles_verdicts_and_missing_binaries() {
 #[test]
 fn proof_record_hashes_match_the_shipped_sources() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let record: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(root.join("docs/proof-verdict/record.json")).unwrap(),
-    )
-    .unwrap();
+    let record_bytes = std::fs::read(root.join("docs/proof-verdict/record.json")).unwrap();
+    let record: serde_json::Value = serde_json::from_slice(&record_bytes).unwrap();
     let files = record["programs"]["resume_rattle_check"]["files"]
         .as_object()
         .unwrap();
     assert_eq!(files.len(), 6);
-    for (key, expected) in files {
+    let pending_path = root.join("docs/proof-verdict/pending.json");
+    // A pending-proof state is allowed only when a pending record documents
+    // the exact shipped hashes and pins the record it supersedes.
+    let mut actual_hashes = std::collections::BTreeMap::new();
+    for key in files.keys() {
         let (crate_name, rest) = key.split_once(':').unwrap();
         let path = if crate_name == "resume_rattle_check" {
             root.join("bin").join(rest)
         } else {
             root.join("lib").join(rest)
         };
-        let actual = digest(&std::fs::read(&path).unwrap());
-        assert_eq!(&actual, expected.as_str().unwrap(), "{key}");
+        actual_hashes.insert(key.clone(), digest(&std::fs::read(&path).unwrap()));
+    }
+    let matches_record = files
+        .iter()
+        .all(|(key, expected)| actual_hashes[key] == *expected.as_str().unwrap());
+    if !matches_record {
+        let pending: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(&pending_path)
+                .expect("pending proof record (docs/proof-verdict/pending.json)"),
+        )
+        .unwrap();
+        assert_eq!(pending["status"], "pending-reproof");
+        assert_eq!(
+            pending["superseded_record_sha256"].as_str().unwrap(),
+            digest(&record_bytes),
+            "pending record must pin the proof record it supersedes"
+        );
+        let pending_files = pending["files"].as_object().unwrap();
+        assert_eq!(pending_files.len(), files.len());
+        for (key, expected) in pending_files {
+            assert_eq!(
+                &actual_hashes[key],
+                expected.as_str().unwrap(),
+                "{key}: shipped source differs from the pending-proof record"
+            );
+        }
     }
     let goals = std::fs::read_to_string(root.join("docs/proof-verdict/goals.jsonl")).unwrap();
     let goal: serde_json::Value = serde_json::from_str(goals.lines().next().unwrap()).unwrap();

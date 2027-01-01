@@ -49,15 +49,21 @@ fn push_i64(out: &mut Vec<u8>, value: i64) {
 }
 
 impl Encoder {
+    #[allow(dead_code)]
     fn empty() -> Self {
         Self {
             out: Vec::with_capacity(128),
         }
     }
 
+    #[allow(dead_code)]
     fn new() -> Self {
+        Self::with_header(b"RR1\n")
+    }
+
+    fn with_header(header: &[u8]) -> Self {
         let mut out = Vec::with_capacity(320 * 1024);
-        out.extend_from_slice(b"RR1\n");
+        out.extend_from_slice(header);
         Self { out }
     }
 
@@ -249,11 +255,35 @@ impl Encoder {
 /// Encode a laid-out resume into the flat `RR1` binary/text input accepted by
 /// the proved `resume_rattle_check` program.
 pub fn encode_rattle(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) -> Result<Vec<u8>> {
+    encode_with_header(b"RR1\n", doc, p, book, plan, false)
+}
+
+/// Encode a laid-out resume as `RR2`: the `RR1` record followed by the layout
+/// region record (flow, leaf frames, per-block region placement). This is the
+/// middleware format for the region-aware Rattle checker (RTP-06/19); the
+/// proved prebuilt checker still reads `RR1`, and `RR1` is written unchanged.
+pub fn encode_rattle_regions(
+    doc: &Document,
+    p: &Profile,
+    book: &FontBook,
+    plan: &Plan,
+) -> Result<Vec<u8>> {
+    encode_with_header(b"RR2\n", doc, p, book, plan, true)
+}
+
+fn encode_with_header(
+    header: &[u8],
+    doc: &Document,
+    p: &Profile,
+    book: &FontBook,
+    plan: &Plan,
+    with_regions: bool,
+) -> Result<Vec<u8>> {
     ensure!(
         plan.blocks.len() == doc.blocks.len(),
         "missing or duplicated blocks"
     );
-    let mut enc = Encoder::new();
+    let mut enc = Encoder::with_header(header);
     enc.profile(p)?;
     enc.u32(plan.pages)?;
 
@@ -326,7 +356,147 @@ pub fn encode_rattle(doc: &Document, p: &Profile, book: &FontBook, plan: &Plan) 
         enc.boxes(&h.rules)?;
     }
 
+    if with_regions {
+        enc.regions(doc, p, plan)?;
+    }
+
     Ok(enc.out)
+}
+
+/// The region record of `RR2`: one entry per page in the declared reading
+/// order (depth-first, left-to-right over the layout leaves), then one entry
+/// per block in document order (its column index, column frame, and leaf
+/// frame). `column_order`/`flow_valid`/`region_valid`/`region_leaf_valid` in
+/// the Rattle spec read this record.
+fn regions_fields(
+    doc: &Document,
+    p: &Profile,
+    plan: &Plan,
+) -> Result<(Vec<(Rect, Rect)>, Vec<(usize, Rect, Rect)>)> {
+    let leaves = resume_proof_leaf_frames(doc, p)?;
+    let mut pages = Vec::with_capacity(plan.pages);
+    for page in 0..plan.pages {
+        let mut left = i64::MAX;
+        let mut top = i64::MAX;
+        let mut right = i64::MIN;
+        let mut bottom = i64::MIN;
+        // Region of a page: the union of its placed block rects, or the page
+        // itself when the page carries no block.
+        for b in &plan.blocks {
+            if b.page == page || b.repeat_pages.contains(&page) {
+                left = left.min(b.region.left);
+                top = top.min(b.region.top);
+                right = right.max(b.region.right);
+                bottom = bottom.max(b.region.bottom);
+            }
+        }
+        if left == i64::MAX {
+            left = p.margin;
+            top = p.margin;
+            right = p.width - p.margin;
+            bottom = p.height - p.margin;
+        }
+        pages.push((
+            Rect {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            Rect {
+                left: 0,
+                top: 0,
+                right: p.width,
+                bottom: p.height,
+            },
+        ));
+    }
+    // Every block in document order: (column index, column frame, leaf frame).
+    let mut blocks = Vec::with_capacity(doc.blocks.len());
+    for spec in &doc.blocks {
+        let (col_idx, leaf, col) = leaves
+            .iter()
+            .find(|(id, _, _)| id == &spec.id)
+            .map(|(_, leaf, col)| (col.0, *leaf, col.1))
+            .context("block missing from the region tree")?;
+        blocks.push((col_idx, col, leaf));
+    }
+    Ok((pages, blocks))
+}
+
+/// Sentinel column index for a block placed in a fixed bleed band.
+pub const BAND_COLUMN: usize = 0xFFFF_FFFE;
+
+/// Leaf frames and column frames for the layout tree: (block id, leaf frame,
+/// (column index, column frame)) in declared reading order (depth-first,
+/// left-to-right). A document without a layout tree has one leaf spanning the
+/// text column.
+fn resume_proof_leaf_frames(
+    doc: &Document,
+    p: &Profile,
+) -> Result<Vec<(String, Rect, (usize, Rect))>> {
+    let regions = resume_layout::resolve(doc, p)?;
+    let top = p.body_top(!doc.header.is_empty(), 0);
+    let bottom = p.height - p.margin;
+    let mut out = Vec::new();
+    for (ci, column) in regions.group.columns.iter().enumerate() {
+        let frame = Rect {
+            left: column.left,
+            top,
+            right: column.right,
+            bottom,
+        };
+        for id in &column.ids {
+            out.push((id.clone(), frame, (ci, frame)));
+        }
+    }
+    for column in &regions.band {
+        let frame = Rect {
+            left: column.left,
+            top: 0,
+            right: column.right,
+            bottom: regions.band_height,
+        };
+        for id in &column.ids {
+            // Band (fixed bleed) blocks use the sentinel column index
+            // `BAND_COLUMN`, which fits in u32.
+            out.push((id.clone(), frame, (BAND_COLUMN, frame)));
+        }
+    }
+    Ok(out)
+}
+
+impl Encoder {
+    fn regions(&mut self, doc: &Document, p: &Profile, plan: &Plan) -> Result<()> {
+        let (pages, blocks) = regions_fields(doc, p, plan)?;
+        let flow = match &doc.layout {
+            Some(layout) => match layout.flow {
+                Some(Flow::Flowing) => 1u8,
+                _ => 0u8,
+            },
+            None => 1u8,
+        };
+        self.u32(pages.len())?;
+        for (page, bounds) in &pages {
+            self.rect(*page);
+            self.rect(*bounds);
+        }
+        self.u32(blocks.len())?;
+        for (col_idx, column, leaf) in &blocks {
+            self.u32(*col_idx)?;
+            self.rect(*column);
+            self.rect(*leaf);
+        }
+        self.u8(flow);
+        let band = resume_layout::resolve(doc, p)?.band_height;
+        self.i64(band);
+        Ok(())
+    }
+
+    #[inline]
+    fn u8(&mut self, value: u8) {
+        push_u64(&mut self.out, u64::from(value));
+    }
 }
 
 /// Run the proved `resume_rattle_check` binary on an `RR1` file and return

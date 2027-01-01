@@ -86,3 +86,13 @@ python3 scripts/theme_matrix.py                     # THEMES.md 9 rows
 PYTHONPATH=/home/m/workspaces/z3-proof-engine python3 proofs/emit.py
 PYTHONPATH=/home/m/workspaces/z3-proof-engine/.z3lib python3 proofs/prove_all.py  # 6 proved
 ```
+
+## Middleware slice (RTP-06/19, no new proof) — RR2 region record
+
+`cargo rattle check` and `cargo rattle build` pass on the shipped Rattle
+sources with the RR2 region record and the region-aware checker (the
+deferred `cargo rattle prove` is unchanged). `docs/proof-verdict/pending.json`
+records the shipped source hashes and the record it supersedes. The built
+(unproved) checker accepts `RR1` for the single-column themes and `RR2` for
+all nine theme fixtures (`crates/resume-proof/tests/rr2.rs`). The prebuilt
+proved checker still accepts `RR1` only (acceptance gate unchanged: 4/9).

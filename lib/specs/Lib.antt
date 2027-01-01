@@ -748,3 +748,95 @@ sequenceValidPart2 d =
   × (length d.header ≡ length d.header_specs * cond d.profile.repeat_header d.pages 1)
   × headerSpecsDistinct d.header_specs
   × headerSpecsValid d.header_specs
+
+-- ---- Region tree (schema v2, RTP-06/19 middleware slice). -------------------
+--
+-- The RR2 region record carries one `PageRegion` per page, one `BlockRegion`
+-- per block in document order (column index, column frame, leaf frame) and
+-- the flow flag. These are the QF_LIA region clauses; the two-column IR
+-- predicates with a fixed pair arity (`regionValid`, `regionLeafValid`) live
+-- in `proofs/specs/` and are proved by the Z3 lane.
+-- PROOF STATUS: the contract clauses below are stated but not proved by the
+-- Rattle lane until the deferred `cargo rattle prove` (see `docs/evidence.md`,
+-- "Deferred: Rattle-lane proof").
+
+abbrev pub rectWellFormed : types.Rect → Type 0
+rectWellFormed b = (b.left ≤ℤ b.right) × (b.top ≤ℤ b.bottom)
+
+-- Sibling column frames never overlap: the same column, or `a` ends before `b`.
+abbrev pub columnFramesOrdered : types.BlockRegion → types.BlockRegion → Type 0
+columnFramesOrdered a b =
+    (a.column ≡ b.column)
+  ⊎ ((a.column_frame.left ≤ℤ b.column_frame.left) × (a.column_frame.right ≤ℤ b.column_frame.left))
+
+abbrev pub allColumnsOrdered : types.Input → Type 0
+allColumnsOrdered d =
+    (i : ℕ) → i + 1 < length d.block_regions →
+      elim (get_elem? d.block_regions i)
+        [ none ↦ ⊥
+        | some a ↦ elim (get_elem? d.block_regions (i + 1))
+            [ none ↦ ⊥
+            | some b ↦
+                (a.column ≡ (pos 4294967294)) ⊎
+                (b.column ≡ (pos 4294967294)) ⊎
+                columnFramesOrdered a b ] ]
+
+-- `blockLeafValid`: the block region sits horizontally in its leaf frame, the
+-- leaf in its column frame, and the column frame in the profile text column.
+abbrev pub blockLeafValid : types.Profile → types.Box → types.Rect → types.Rect → Type 0
+blockLeafValid p region leaf column =
+    rectWellFormed leaf × rectWellFormed column
+  × (column.left ≤ℤ leaf.left) × (leaf.right ≤ℤ column.right)
+  × (column.left ≤ℤ region.left) × (region.right ≤ℤ column.right)
+
+abbrev pub allBlockLeafValid : types.Input → Type 0
+allBlockLeafValid d =
+    (i : ℕ) → i < length d.blocks →
+      elim (get_elem? d.blocks i)
+        [ none ↦ ⊥
+        | some b ↦
+            elim (get_elem? d.block_regions i)
+              [ none ↦ ⊥
+              | some r ↦
+                  (r.column ≡ (pos 4294967294)) ⊎
+                    blockLeafValid d.profile b.region r.leaf r.column_frame ] ]
+
+abbrev pub regionTreeValid : types.Input → Type 0
+regionTreeValid d =
+    (length d.block_regions ≡ length d.blocks)
+  × (length d.page_regions ≡ d.pages)
+  × allBlockLeafValid d
+  × allColumnsOrdered d
+
+-- ---- Region-aware block geometry and ordering (RTP-06/19 middleware). -------
+--
+-- The single-column `blockGeometryValid` and `blockPairsValid` pin every
+-- block to `margin..width-margin` and to document-order vertical separation.
+-- Under a region tree a block belongs to a leaf frame (`leaf`), so the
+-- horizontal clause is replaced by containment in that frame, and the pair
+-- clause by column ordering: within a page the column index is non-decreasing
+-- and blocks of the same column are vertically ordered.
+
+abbrev pub blockGeometryValidIn : types.Profile → Bool → types.Block → types.Box → Type 0
+blockGeometryValidIn p hasHeader b leaf =
+    (leaf.left ≤ℤ b.region.left) × (b.region.right ≤ℤ leaf.right)
+  × (bodyTop p hasHeader b.page ≤ℤ b.region.top)
+  × (b.region.bottom ≤ℤ p.height -ℤ p.vertical_margin)
+  × coverage b
+  × (b.spec.min_lines ≤ length b.lines)
+  × (length b.lines ≤ b.spec.max_lines)
+  × (0 < length b.lines)
+  × (b.spec.max_lines ≤ 8)
+
+abbrev pub blockPairsValidRegions : List types.Block → List types.BlockRegion → Type 0
+blockPairsValidRegions bs regs =
+    (i : ℕ) → i + 1 < length bs →
+      elim (get_elem? bs i) [ none ↦ ⊥ | some a ↦
+        elim (get_elem? bs (i + 1)) [ none ↦ ⊥ | some b ↦
+          elim (get_elem? regs i) [ none ↦ ⊥ | some ra ↦
+            elim (get_elem? regs (i + 1)) [ none ↦ ⊥ | some rb ↦
+                (a.page ≤ b.page)
+              × (b.page ≤ a.page + 1)
+              × ((a.page ≡ b.page) → ra.column ≤ rb.column)
+              × (((a.page ≡ b.page) × (ra.column ≡ rb.column)) → a.region.bottom ≤ℤ b.region.top)
+              × ((a.spec.keep_next ≡ true) → a.page ≡ b.page) ] ] ] ]

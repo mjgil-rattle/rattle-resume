@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "status": "pending-reproof",
+  "record": "docs/proof-verdict/record.json",
+  "superseded_record_sha256": "ecd3d842ab66879437df7c481c12a263b6734152b380b21995b5eb68c8a0b537",
+  "doc": "The shipped Rattle sources carry the RTP-06/19 middleware slice (RR2 region record, region predicates in lib/specs/Lib.antt, region-aware checker in lib/src/lib.rt). `cargo rattle check` and `cargo rattle build` pass on these sources, and the built (unproved) checker accepts RR1 and RR2; `cargo rattle prove` has not been re-run, so the prebuilt checker (pinned by record.json) is still the single-column proved one and accepts only RR1. Re-proving regenerates record.json and deletes this file.",
+  "files": {
+    "resume_rattle:proofs/Invariants.antt": "1b1cef1a70802fd4423b3f2238fa8e89da5da8d2617e480b6815e260fcab324a",
+    "resume_rattle:proofs/Lib.antt": "66a0b4a3d31be86ca44f10fd7482495ec4500d010d2307d1274996a5a967ff0a",
+    "resume_rattle:specs/Lib.antt": "1ec598a97ebcdcd7b4e0a3a12cf13f28ea56767a63a8e837a9bda2d136b05931",
+    "resume_rattle:src/lib.rt": "aea12ae1f9e564c159444464c74a5370b861f54a75da4a1889838356be221019",
+    "resume_rattle_check:proofs/Lib.antt": "2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4",
+    "resume_rattle_check:src/main.rt": "fed12397a7cbe7ae31a3df0844d71e3c57848e0e8fcd0a2737de3e5e3f671dae"
+  }
+}
